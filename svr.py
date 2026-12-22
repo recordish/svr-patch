@@ -1,0 +1,922 @@
+#!/usr/bin/env python3
+"""svr - 스스로 코딩하고 시험에 통과한 것만 남기는 오프라인 AI.
+갤럭시(Termux)·윈도우·맥 공용. 파이썬 기본 기능만 쓴다.
+AI 두뇌는 Ollama 같은 로컬 서버를 쓴다(SVR_URL, SVR_MODEL로 바꿀 수 있음)."""
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ast, base64, functools, hashlib, json, math, os, random, re, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+from pathlib import Path
+
+HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
+URL = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
+TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
+LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
+VERSION = 3  # 패치를 낼 때마다 1씩 올린다
+PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
+PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
+TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
+
+# ---------- 처음 들어 있는 할 일: [설명, 보기(AI에게 보여 줌), 숨긴 시험(보여 주지 않음)] ----------
+SEED = {
+ "battery_hours": ["배터리 용량(mAh), 전압(V), 기기 소비전력(W)을 받아 쓸 수 있는 시간을 소수 첫째 자리로 반올림해 돌려준다. 시간 = mAh/1000*V/W. W가 0 이하이면 0.0",
+  [[[10000,3.7,5],7.4],[[4000,3.85,2],7.7]], [[[20000,3.7,10],7.4],[[5000,3.7,0],0.0],[[1000,3.7,3],1.2]]],
+ "water_need": ["사람 수와 날 수를 받아 필요한 물(리터)을 돌려준다. 한 사람이 하루 3리터. 음수가 하나라도 있으면 0",
+  [[[4,3],36],[[1,1],3]], [[[2,14],84],[[-1,3],0],[[0,5],0]]],
+ "to_morse": ["영어와 숫자 문장을 모스 부호로 바꾼다. 글자 사이는 빈칸 하나, 낱말 사이는 ' / '. 모르는 글자는 버린다",
+  [[["SOS"],"... --- ..."],[["hi 5"],".... .. / ....."]],
+  [[["Help me"],".... . .-.. .--. / -- ."],[["A1!"],".- .----"],[["QZ 90"],"--.- --.. / ----. -----"]]],
+ "distance_km": ["위도1, 경도1, 위도2, 경도2(도)를 받아 두 곳의 거리(km)를 하버사인 공식으로 구해 소수 첫째 자리로 반올림한다. 지구 반지름은 6371",
+  [[[37.5665,126.978,35.1796,129.0756],325.1],[[0,0,0,1],111.2]], [[[10,20,10,20],0.0],[[0,0,0,180],20015.1]]],
+ "food_days": ["식량 목록(각각 {'name','kcal','count'})과 사람 수, 한 사람 하루 kcal을 받아 버틸 수 있는 날 수를 내림한 정수로 돌려준다. 사람 수나 하루 kcal이 0 이하이면 0",
+  [[[[{"name":"쌀","kcal":3500,"count":4}],2,2000],3],[[[],2,2000],0]],
+  [[[[{"name":"라면","kcal":500,"count":10},{"name":"캔","kcal":200,"count":5}],1,2000],3],[[[{"name":"a","kcal":100,"count":1}],0,2000],0]]],
+ "add_times": ["'시:분' 글자 목록을 모두 더해 '시:분' 글자로 돌려준다. 분은 두 자리, 시는 24를 넘을 수 있다. 빈 목록이면 '0:00'",
+  [[[["1:30","2:45"]],"4:15"],[[[]],"0:00"]], [[[["23:59","0:01"]],"24:00"],[[["10:05","20:10"]],"30:15"]]],
+ "days_between": ["'YYYY-MM-DD' 날짜 두 개를 받아 사이의 날 수를 0 이상의 정수로 돌려준다",
+  [[["2026-01-01","2026-01-31"],30],[["2026-03-01","2026-02-28"],1]], [[["2024-02-28","2024-03-01"],2],[["2026-12-31","2026-12-31"],0]]],
+ "find_phones": ["글에서 한국 휴대폰 번호(010으로 시작하는 11자리, 중간에 '-'나 빈칸이 있을 수 있음)를 찾아 '010-1234-5678' 꼴의 목록으로 나온 순서대로 돌려준다. 같은 번호는 한 번만",
+  [[["집 010-1234-5678"],["010-1234-5678"]],[["01011112222 또는 010 3333 4444"],["010-1111-2222","010-3333-4444"]]],
+  [[["없음 02-123-4567"],[]],[["010-1111-2222, 01011112222"],["010-1111-2222"]]]],
+ "split_bill": ["{이름: 낸 돈}을 받아 똑같이 나눌 때 각자 더 내야 할 돈(양수) 또는 돌려받을 돈(음수)을 {이름: 정수}로 돌려준다. 한 사람 몫은 전체를 사람 수로 나눠 반올림한다. 비어 있으면 {}",
+  [[[{"가":30000,"나":0,"다":0}],{"가":-20000,"나":10000,"다":10000}],[[{}],{}]], [[[{"a":100,"b":300}],{"a":100,"b":-100}],[[{"a":5000}],{"a":0}]]],
+ "pack_bag": ["물건 목록(각각 {'name','weight','value'})과 최대 무게(정수)를 받아, 무게 합이 최대 무게를 넘지 않으면서 얻을 수 있는 value 합의 최댓값을 돌려준다. 물건은 한 번씩만 쓴다",
+  [[[[{"name":"물","weight":3,"value":10},{"name":"책","weight":2,"value":1}],3],10],[[[],5],0]],
+  [[[[{"name":"a","weight":3,"value":4},{"name":"b","weight":4,"value":5},{"name":"c","weight":5,"value":7}],7],9],[[[{"name":"a","weight":5,"value":10},{"name":"b","weight":3,"value":7},{"name":"c","weight":3,"value":7}],6],14]]],
+ "pill_days": ["약 개수와 하루에 먹는 개수를 받아 온전히 먹을 수 있는 날 수(내림한 정수)를 돌려준다. 하루 개수가 0 이하이면 0",
+  [[[30,3],10],[[10,4],2]], [[[5,0],0],[[0,2],0],[[7,7],1]]],
+ "fuel_hours": ["연료(리터)와 한 시간에 쓰는 연료(리터)를 받아 쓸 수 있는 시간을 소수 첫째 자리로 반올림해 돌려준다. 한 시간 연료가 0 이하이면 0.0",
+  [[[10,1.5],6.7],[[4,0.5],8.0]], [[[20,0],0.0],[[3,0.7],4.3]]],
+ "convert_unit": ["값, 원래 단위, 바꿀 단위를 받아 바꾼 값을 소수 둘째 자리로 반올림한다. 단위는 'km'와 'mile'(1mile=1.609344km), 'kg'과 'lb'(1lb=0.45359237kg), 'C'와 'F'(F=C*9/5+32). 두 단위가 같으면 값 그대로",
+  [[[10,"km","mile"],6.21],[[100,"C","F"],212.0]], [[[32,"F","C"],0.0],[[5,"lb","kg"],2.27],[[1,"mile","km"],1.61],[[7,"kg","kg"],7]]],
+ "sort_schedule": ["'시:분 할 일' 글자 목록을 시각이 이른 순서로 늘어놓아 돌려준다. 시는 한 자리일 수도 있으니 숫자로 견준다",
+  [[[["14:00 물 받기","09:30 점검"]],["09:30 점검","14:00 물 받기"]],[[[]],[]]], [[[["10:00 나","9:05 가"]],["9:05 가","10:00 나"]],[[["8:30 b","8:05 a"]],["8:05 a","8:30 b"]]]],
+ "from_morse": ["모스 부호를 영어 대문자와 숫자로 바꾼다. 글자 사이는 빈칸 하나, 낱말 사이는 ' / '",
+  [[["... --- ..."],"SOS"],[[".... .. / ....."],"HI 5"]], [[[".... . .-.. .--. / -- ."],"HELP ME"],[["--.- --.. / ----. -----"],"QZ 90"]]],
+ "nearest_place": ["내 위도, 내 경도, 장소 목록(각각 {'name','lat','lon'})을 받아 하버사인 거리로 가장 가까운 장소의 name을 돌려준다. 목록이 비면 빈 글자",
+  [[[37.5,127.0,[{"name":"가","lat":37.6,"lon":127.0},{"name":"나","lat":37.51,"lon":127.0}]],"나"],[[37.5,127.0,[]],""]],
+  [[[60,0,[{"name":"동","lat":60,"lon":1.5},{"name":"북","lat":61,"lon":0}]],"동"],[[0,0,[{"name":"a","lat":-1,"lon":0},{"name":"b","lat":0,"lon":3}]],"a"]]],
+ "split_ration": ["물건 개수와 날 수를 받아 날마다 쓸 개수 목록을 돌려준다. 되도록 똑같이 나누고 남는 것은 앞날부터 하나씩 더한다. 날 수가 0 이하이면 []",
+  [[[10,3],[4,3,3]],[[2,4],[1,1,0,0]]], [[[6,2],[3,3]],[[5,0],[]],[[0,2],[0,0]]]],
+ "walk_time": ["거리(km)와 빠르기(시속 km)를 받아 걸리는 시간을 '시:분'으로 돌려준다. 전체를 분으로 바꿔 반올림하고, 분은 두 자리. 빠르기가 0 이하이면 '0:00'",
+  [[[10,4],"2:30"],[[1,4],"0:15"]], [[[5,3],"1:40"],[[7,0],"0:00"],[[59.9,60],"1:00"]]],
+ "shortage": ["가진 것 {이름: 개수}와 필요한 것 {이름: 개수}를 받아 모자라는 것만 {이름: 모자란 개수}로 돌려준다",
+  [[[{"물":3},{"물":10,"라면":5}],{"물":7,"라면":5}],[[{"물":9},{"물":2}],{}]], [[[{},{"약":1}],{"약":1}],[[{"물":2},{"물":2}],{}]]],
+ "expiring": ["식품 목록(각각 {'name','date'}, 날짜는 'YYYY-MM-DD'), 오늘 날짜, 날 수를 받아 유통기한이 오늘부터 그 날 수 안에 끝나는 식품 이름을 날짜가 이른 순서로 돌려준다. 이미 지난 것은 뺀다. 오늘과 마지막 날은 넣는다",
+  [[[[{"name":"우유","date":"2026-01-05"},{"name":"캔","date":"2027-01-01"}],"2026-01-01",7],["우유"]],[[[],"2026-01-01",7],[]]],
+  [[[[{"name":"a","date":"2026-03-02"},{"name":"b","date":"2026-02-27"},{"name":"c","date":"2026-02-20"}],"2026-02-27",3],["b","a"]],[[[{"name":"a","date":"2026-01-09"}],"2026-01-01",7],[]]]],
+}
+# ---------- 기본판: 미리 시험을 모두 통과시킨 답. AI 없이도 바로 쓸 수 있다 ----------
+BASE = {
+ "battery_hours": 'def battery_hours(m, v, w):\n    return round(m / 1000 * v / w, 1) if w > 0 else 0.0\n',
+ "water_need": 'def water_need(p, d):\n    return 0 if p < 0 or d < 0 else p * d * 3\n',
+ "to_morse": "M = dict(zip('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', '.- -... -.-. -.. . ..-. --. .... .. .--- -.- .-.. -- -. --- .--. --.- .-. ... - ..- ...- .-- -..- -.-- --.. ----- .---- ..--- ...-- ....- ..... -.... --... ---.. ----.'.split()))\n\ndef to_morse(s):\n    return ' / '.join((' '.join((M[c] for c in w if c in M)) for w in s.upper().split()))\n",
+ "distance_km": 'from math import sin, cos, asin, sqrt, radians\n\ndef distance_km(a, b, c, d):\n    a, b, c, d = map(radians, (a, b, c, d))\n    return round(2 * 6371 * asin(sqrt(sin((c - a) / 2) ** 2 + cos(a) * cos(c) * sin((d - b) / 2) ** 2)), 1)\n',
+ "food_days": "def food_days(f, p, k):\n    return 0 if p <= 0 or k <= 0 else int(sum((x['kcal'] * x['count'] for x in f)) // (p * k))\n",
+ "add_times": "def add_times(l):\n    t = sum((int(x.split(':')[0]) * 60 + int(x.split(':')[1]) for x in l))\n    return f'{t // 60}:{t % 60:02d}'\n",
+ "days_between": "from datetime import datetime\n\ndef days_between(a, b):\n    return abs((datetime.strptime(a, '%Y-%m-%d') - datetime.strptime(b, '%Y-%m-%d')).days)\n",
+ "find_phones": "import re\n\ndef find_phones(s):\n    return list(dict.fromkeys(('-'.join(m) for m in re.findall('(010)[- ]?(\\\\d{4})[- ]?(\\\\d{4})', s))))\n",
+ "split_bill": 'def split_bill(d):\n    if not d:\n        return {}\n    q = round(sum(d.values()) / len(d))\n    return {k: q - v for k, v in d.items()}\n',
+ "pack_bag": "def pack_bag(l, w):\n    b = [0] * (w + 1)\n    for x in l:\n        for i in range(w, x['weight'] - 1, -1):\n            b[i] = max(b[i], b[i - x['weight']] + x['value'])\n    return b[w]\n",
+ "pill_days": 'def pill_days(a, b):\n    return a // b if b > 0 else 0\n',
+ "fuel_hours": 'def fuel_hours(a, b):\n    return round(a / b, 1) if b > 0 else 0.0\n',
+ "convert_unit": "def convert_unit(v, a, b):\n    if a == b:\n        return v\n    return round({('km', 'mile'): v / 1.609344, ('mile', 'km'): v * 1.609344, ('kg', 'lb'): v / 0.45359237, ('lb', 'kg'): v * 0.45359237, ('C', 'F'): v * 9 / 5 + 32, ('F', 'C'): (v - 32) * 5 / 9}[a, b], 2)\n",
+ "sort_schedule": "def sort_schedule(l):\n    return sorted(l, key=lambda x: tuple(map(int, x.split()[0].split(':'))))\n",
+ "from_morse": "M = dict(zip('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', '.- -... -.-. -.. . ..-. --. .... .. .--- -.- .-.. -- -. --- .--. --.- .-. ... - ..- ...- .-- -..- -.-- --.. ----- .---- ..--- ...-- ....- ..... -.... --... ---.. ----.'.split()))\nD = {v: k for k, v in M.items()}\n\ndef from_morse(s):\n    return ' '.join((''.join((D[c] for c in w.split())) for w in s.split(' / ')))\n",
+ "nearest_place": "from math import sin, cos, asin, sqrt, radians\n\ndef nearest_place(a, b, l):\n\n    def d(x):\n        p, q, r, s = map(radians, (a, b, x['lat'], x['lon']))\n        return sin((r - p) / 2) ** 2 + cos(p) * cos(r) * sin((s - q) / 2) ** 2\n    return min(l, key=d)['name'] if l else ''\n",
+ "split_ration": 'def split_ration(n, d):\n    return [n // d + (i < n % d) for i in range(d)] if d > 0 else []\n',
+ "walk_time": "def walk_time(k, v):\n    t = round(k / v * 60) if v > 0 else 0\n    return f'{t // 60}:{t % 60:02d}'\n",
+ "shortage": 'def shortage(a, b):\n    return {k: v - a.get(k, 0) for k, v in b.items() if v > a.get(k, 0)}\n',
+ "expiring": "from datetime import date\n\ndef expiring(l, t, n):\n    t = date.fromisoformat(t)\n    return [x['name'] for x in sorted(l, key=lambda x: x['date']) if 0 <= (date.fromisoformat(x['date']) - t).days <= n]\n",
+}
+# 화면에 보일 이름과 칸 이름
+LABEL = {"battery_hours":["배터리 시간","용량(mAh)","전압(V, 보통 3.7)","소비전력(W)"],"water_need":["필요한 물","사람 수","날 수"],"to_morse":["모스 부호로","영어 문장"],
+ "distance_km":["두 곳 거리","위도 1","경도 1","위도 2","경도 2"],"food_days":["식량 버틸 날","식량 목록","사람 수","하루 kcal"],"add_times":["시간 더하기","시간 목록"],
+ "days_between":["날짜 사이","날짜 1","날짜 2"],"find_phones":["번호 찾기","글"],"split_bill":["돈 나누기","낸 돈"],"pack_bag":["배낭 최고 가치","물건 목록","최대 무게"],
+ "pill_days":["약 남은 날","약 개수","하루 개수"],"fuel_hours":["연료 시간","연료(L)","시간당 연료(L)"],"convert_unit":["단위 바꾸기","값","원래 단위","바꿀 단위"],
+ "sort_schedule":["일정 정렬","일정 목록"],"from_morse":["모스 풀기","모스 부호"],"nearest_place":["가까운 곳","내 위도","내 경도","장소 목록"],"split_ration":["배급 나누기","개수","날 수"],
+ "walk_time":["걷는 시간","거리(km)","시속(km)"],"shortage":["모자란 물건","가진 것","필요한 것"],"expiring":["유통기한","식품 목록","오늘 날짜","며칠 안"]}
+class Halt(Exception): """사용자에게 그대로 보여 줄 멈춤 안내"""
+STOP, LINES = threading.Event(), []
+def say(x="", end="\n"):
+    """터미널에 쓰고, 버튼 화면에서도 볼 수 있게 남긴다."""
+    print(x, end=end, flush=True)
+    if LINES and LINES[-1][1] != "\n": LINES[-1] = [LINES[-1][0] + x, end]
+    else: LINES.append([x, end])
+    del LINES[:-200]
+STYLES = {
+ "바로": "가장 단순하고 정확한 함수를 쓴다.",
+ "계획": "먼저 주석 두세 줄로 단계를 적고, 그대로 함수를 쓴다.",
+ "검산": "보기의 입력을 머릿속으로 넣어 결과가 맞는지 따져 본 뒤 함수를 쓴다. 빈 값과 경계값도 처리한다.",
+}
+
+# ---------- 안전 검사 ----------
+OKMOD = {"math","re","json","datetime","itertools","functools","collections","statistics","string","random","decimal","fractions","heapq","bisect","calendar","unicodedata"}
+TYPING = {"List","Dict","Tuple","Optional","Union","Any","Set"}
+BADNAME = {"open","exec","eval","compile","input","globals","locals","vars","getattr","setattr","delattr","breakpoint","help","exit","quit","attrgetter","methodcaller","get_type_hints","ForwardRef"}
+BADATTR = (set(sys.stdlib_module_names) - OKMOD - {"copy","time","code","token","select"}) | BADNAME - {"compile"}
+
+def unsafe(code, name):
+    """문제가 있으면 까닭을, 없으면 빈 글자를 돌려준다."""
+    try: tree = ast.parse(code)
+    except SyntaxError as e: return f"문법 오류 {e.lineno}번째 줄: {e.msg}"
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            bad = [a.name for a in n.names if a.name not in OKMOD]
+            if bad: return f"쓸 수 없는 모듈: {bad[0]}"
+        elif isinstance(n, ast.ImportFrom):
+            names = {a.name for a in n.names}
+            if n.module == "typing" and names <= TYPING: continue
+            if n.level or n.module not in OKMOD or names & BADATTR or any(x.startswith("_") or x == "*" for x in names):
+                return f"쓸 수 없는 import: {n.module}"
+        elif isinstance(n, ast.Name) and (n.id in BADNAME or n.id.startswith("__")): return f"쓸 수 없는 이름: {n.id}"
+        elif isinstance(n, ast.Attribute) and (n.attr in BADATTR or n.attr.startswith("_") or re.match(r"(gi|cr|ag|tb|f)_", n.attr)):
+            return f"쓸 수 없는 속성: {n.attr}"
+        elif isinstance(n, ast.Match): return "match 문은 쓰지 않는다"
+    if not any(isinstance(n, ast.FunctionDef) and n.name == name for n in tree.body): return f"함수 {name}이(가) 없다"
+    return ""
+
+# 따로 띄운 파이썬에서 돈다. 정답은 넘기지 않는다. 파일 쓰기·인터넷·다른 프로그램은 감시 고리가 바로 끊는다.
+CHILD = r'''
+import sys, json, os, io
+import math, re, datetime, itertools, functools, collections, statistics, string, random, decimal, fractions, heapq, bisect, calendar, unicodedata, typing, _strptime
+job = json.loads(sys.stdin.buffer.read()); out = sys.stdout; die = os._exit
+try:
+    import resource
+    resource.setrlimit(resource.RLIMIT_CPU, (job["limit"],)*2); resource.setrlimit(resource.RLIMIT_FSIZE, (0,0))
+    if sys.platform == "linux" and "com.termux" not in sys.prefix: resource.setrlimit(resource.RLIMIT_AS, (2**30,)*2)
+except Exception: pass
+lib = os.path.dirname(os.__file__)
+def hook(ev, a):
+    if ev == "open":
+        p, mode, flags = (tuple(a) + (0,0,0))[:3]
+        if isinstance(p, str) and p.startswith(lib) and not (flags or 0) & 3: return
+        die(77)
+    if ev == "os.listdir" and str(a[0]).startswith(lib): return
+    if ev.split(".")[0] in ("os","subprocess","socket","shutil","ctypes","signal","winreg","pty","urllib","tempfile","glob","pathlib"): die(77)
+g = {"__name__": "skill"}; res = []
+sys.stdout = sys.stderr = io.StringIO(); sys.addaudithook(hook)
+try:
+    exec(compile(job["code"], "<skill>", "exec"), g)
+    for args in job["cases"]:
+        try: res.append({"ok": json.loads(json.dumps(g[job["name"]](*args), ensure_ascii=False))})
+        except Exception as e: res.append({"err": type(e).__name__ + ": " + str(e)[:150]})
+except BaseException as e: res = [{"err": type(e).__name__ + ": " + str(e)[:150]}] * len(job["cases"])
+out.buffer.write(json.dumps(res).encode()); out.flush()
+'''
+def execute(code, name, argsets):
+    why = unsafe(code, name)
+    if why: return [{"err": why}] * len(argsets)
+    job = json.dumps({"code": code, "name": name, "cases": argsets, "limit": LIMIT}).encode()
+    env = {k: os.environ[k] for k in ("SYSTEMROOT", "LD_LIBRARY_PATH", "LD_PRELOAD") if k in os.environ}
+    with tempfile.TemporaryDirectory() as d:
+        try: p = subprocess.run([sys.executable, "-I", "-c", CHILD], input=job, capture_output=True, timeout=LIMIT + 4, cwd=d, env=env)
+        except subprocess.TimeoutExpired: return [{"err": "시간 초과(끝나지 않는 반복일 수 있음)"}] * len(argsets)
+    if p.returncode == 77: return [{"err": "막힌 동작(파일·인터넷·프로그램 실행)"}] * len(argsets)
+    try:
+        r = json.loads(p.stdout); assert len(r) == len(argsets); return r
+    except Exception: return [{"err": "실행 중 멈춤"}] * len(argsets)
+
+def same(a, b):
+    if isinstance(a, bool) or isinstance(b, bool): return a is b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)): return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-6)
+    if type(a) != type(b): return False
+    if isinstance(a, list): return len(a) == len(b) and all(map(same, a, b))
+    if isinstance(a, dict): return a.keys() == b.keys() and all(same(a[k], b[k]) for k in a)
+    return a == b
+
+def grade(code, name, task):
+    """(맞은 수, 전체 수, AI에게 알려 줄 틀린 점). 숨긴 시험은 내용을 알려 주지 않는다."""
+    shown, hidden = task[1:3]
+    res = execute(code, name, [c[0] for c in shown + hidden]); good, notes = 0, []
+    for i, (r, (args, want)) in enumerate(zip(res, shown + hidden)):
+        if "ok" in r and same(r["ok"], want): good += 1; continue
+        if i < len(shown):
+            call = ", ".join(map(repr, args))
+            notes.append(f"{name}({call}) 은 {want!r} 이어야 하는데 " + (f"{r['ok']!r} 이 나왔다" if "ok" in r else f"오류: {r['err']}"))
+        else: notes.append("숨긴 시험에서 " + (f"오류: {r['err']}" if "err" in r else "답이 틀렸다. 설명의 조건과 경계값을 다시 확인하라"))
+    return good, len(res), list(dict.fromkeys(notes))[:3]
+
+# ---------- 저장 ----------
+def load_tasks():
+    HOME.mkdir(parents=True, exist_ok=True); SKILLS.mkdir(exist_ok=True)
+    if not TASKS.exists(): save_tasks(SEED)
+    raw = TASKS.read_bytes()
+    if not LOCK.exists() or LOCK.read_text() != hashlib.sha256(raw).hexdigest():
+        raise Halt(f"시험 문제 파일이 바뀌었습니다. 채점을 믿을 수 없어 멈춥니다.\n직접 고친 것이면 이 파일을 지우고 다시 켜세요: {TASKS}")
+    t = json.loads(raw); new = {k: v for k, v in SEED.items() if k not in t}
+    if new: t.update(new); save_tasks(t)
+    for n in BASE:
+        if t.get(n) == SEED[n] and not current(n): keep(n, BASE[n])
+    return t
+def save_tasks(t):
+    raw = json.dumps(t, ensure_ascii=False, indent=1).encode(); TASKS.write_bytes(raw); LOCK.write_text(hashlib.sha256(raw).hexdigest())
+LK, IO = threading.RLock(), threading.RLock()  # LK: 읽고 고쳐 쓰는 일 전체, IO: 파일 하나
+def patient(f):
+    """윈도우는 다른 곳에서 잠깐 연 파일을 거부한다(백신·동기화 앱 포함). 조금 기다렸다 다시 한다."""
+    for i in range(20):
+        try: return f()
+        except PermissionError:
+            if i == 19: raise
+            time.sleep(.05)
+def locked(f):
+    @functools.wraps(f)
+    def g(*a, **k):
+        with LK: return f(*a, **k)
+    return g
+def load(p, empty):
+    try:
+        with IO: return json.loads(patient(lambda: p.read_text(encoding="utf-8")))
+    except (OSError, ValueError): return empty
+@locked
+def setconf(**k): c = load(CONF, {}); c.update(k); store(CONF, c)
+def store(p, d):
+    """쓰다가 꺼져도 파일이 깨지지 않게 옆에 쓰고 바꿔치기한다."""
+    t = p.with_suffix(".tmp"); x = json.dumps(d, ensure_ascii=False, indent=1)
+    with IO: patient(lambda: t.write_text(x, encoding="utf-8")); patient(lambda: t.replace(p))
+def versions(name): return sorted(SKILLS.glob(name + ".v*.py"), key=lambda p: int(p.stem.split(".v")[1]))
+def current(name):
+    v = versions(name); return v[-1].read_text(encoding="utf-8") if v else None
+def keep(name, code):
+    v = versions(name); n = int(v[-1].stem.split(".v")[1]) + 1 if v else 1
+    (SKILLS / f"{name}.v{n}.py").write_text(code, encoding="utf-8"); return n
+def log(**k):
+    with LOG.open("a", encoding="utf-8") as f: f.write(json.dumps({"t": time.strftime("%Y-%m-%d %H:%M:%S"), **k}, ensure_ascii=False) + "\n")
+def logs(): return [json.loads(x) for x in LOG.read_text(encoding="utf-8").splitlines() if x.strip()] if LOG.exists() else []
+
+# ---------- AI 두뇌 ----------
+def api(path, body=None, timeout=900):
+    rq = urllib.request.Request(URL + path, json.dumps(body).encode() if body else None, {"Content-Type": "application/json"})
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=timeout) as r: return json.load(r)
+def models():
+    """켜져 있으면 모델 목록, 꺼져 있으면 None. 바빠서 늦는 것은 꺼진 것으로 보지 않고 기다린다."""
+    for _ in range(10):
+        try: return [m["id"] for m in api("/models", timeout=30).get("data") or []]
+        except TimeoutError: say("AI 두뇌가 바빠 기다리는 중입니다...")
+        except urllib.error.URLError as e:
+            if not isinstance(e.reason, TimeoutError): return None
+            say("AI 두뇌가 바빠 기다리는 중입니다...")
+        except OSError: return None
+    raise Halt("AI 두뇌가 오래 답하지 않습니다. svr을 완전히 껐다 켜 주세요.")
+def ollama():
+    """윈도우는 설치 직후 PATH에 없을 수 있어 설치 폴더도 찾아본다."""
+    p = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
+    return shutil.which("ollama") or (str(p) if os.name == "nt" and p.exists() else None)
+def brain(chat=False):
+    ids = models()
+    if ids is None:
+        exe = ollama()
+        if not exe: raise Halt("AI 두뇌(Ollama)를 찾지 못했습니다. 설치 안내를 먼저 따라 해 주세요.")
+        say("AI 두뇌를 켜는 중입니다..."); subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "OLLAMA_VULKAN": "0"}, start_new_session=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        for _ in range(30):
+            time.sleep(1); ids = models()
+            if ids is not None: break
+        else: raise Halt("AI 두뇌가 켜지지 않습니다. 새 창에서 ollama serve 를 실행해 보세요.")
+    pick = load(CONF, {}).get("chat_model" if chat else "model")
+    m = os.environ.get("SVR_CHAT_MODEL" if chat else "SVR_MODEL") or (pick if pick in ids else None) or next((x for x in ids if ("coder" in x) != chat), ids[0] if ids else None)
+    if not m: raise Halt("받아 둔 모델이 없습니다. 실행: ollama pull qwen2.5-coder:3b")
+    return m
+def rest():
+    """연습 중에는 생각한 시간만큼 쉬어 CPU 열과 전력을 절반쯤으로 낮춘다."""
+    t = JOB.get("last"); JOB["last"] = time.time()
+    if JOB.get("gentle") and t: STOP.wait(min(60, max(5, time.time() - t))); JOB["last"] = time.time()
+def unthink(s): return re.sub(r"<think>.*?(</think>|\Z)", "", s, flags=re.S).strip()
+def ask(model, prompt, temp):
+    rest(); r = api("/chat/completions", {"model": model, "temperature": temp, "max_tokens": 700, "reasoning_effort": "none", "messages": [
+        {"role": "system", "content": "너는 파이썬 함수를 정확하게 쓰는 프로그래머다. 코드 블록 하나만 답한다."}, {"role": "user", "content": prompt}]})
+    s = unthink(r["choices"][0]["message"].get("content") or ""); m = re.search(r"```(?:python|py)?\s*\n(.*?)(?:```|\Z)", s, re.S)
+    return (m[1] if m else s).strip() + "\n"
+def clean(code, name):
+    """시험용 print·실행 줄을 떼고 함수와 상수만 남긴다."""
+    try: t = ast.parse(code)
+    except SyntaxError: return code
+    t.body = [n for n in t.body if isinstance(n, (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.ClassDef, ast.Assign, ast.AnnAssign))]
+    return ast.unparse(t) + "\n" if t.body else code
+def size(code): return sum(1 for _ in ast.walk(ast.parse(code)))
+
+def pick_style(hist, avoid=()):
+    """잘 통하던 방식을 더 자주 고르되, 덜 써 본 방식도 가끔 써 본다."""
+    rows = [h for h in hist if h["kind"] == "try"]
+    def score(s):
+        r = [h["pass"] for h in rows if h["style"] == s]
+        return 9 if not r else sum(r) / len(r) + math.sqrt(math.log(len(rows) + 1) / len(r)) * .5
+    return max([s for s in STYLES if s not in avoid] or STYLES, key=score)
+def similar(name, desc, tasks):
+    """이미 성공한 도구 가운데 설명이 가장 비슷한 것 하나를 본보기로 쓴다."""
+    grams = lambda s: {s[i:i+2] for i in range(len(s) - 1)}
+    a = grams(desc); best = max((n for n in tasks if n != name and current(n)), key=lambda n: len(a & grams(tasks[n][0])) / (len(a | grams(tasks[n][0])) or 1), default=None)
+    return f"\n전에 통과한 비슷한 함수:\n```python\n{current(best)[:900]}```\n" if best else ""
+def past_errors(hist):
+    e = [n for h in hist if h["kind"] == "try" and not h["pass"] for n in h.get("notes", []) if "오류" in n]
+    e = list(dict.fromkeys(re.sub(r".*오류: ?", "", x)[:80] for x in reversed(e)))[:2]
+    return "\n전에 자주 낸 오류(되풀이하지 말 것): " + " / ".join(e) + "\n" if e else ""
+
+def shape(code):
+    """빈칸·주석·변수 이름만 다른 코드를 같은 답으로 본다."""
+    try: t = ast.parse(code)
+    except SyntaxError: return re.sub(r"\s+", "", code)
+    ids = {}
+    for n in ast.walk(t):
+        if isinstance(n, ast.arg): n.arg = ids.setdefault(n.arg, f"v{len(ids)}")
+        elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store): ids.setdefault(n.id, f"v{len(ids)}")
+    for n in ast.walk(t):
+        if isinstance(n, ast.Name): n.id = ids.get(n.id, n.id)
+    return ast.dump(t)
+def solve(model, name, tasks, end):
+    """틀린 점을 알려 주고 고치게 한다. 같은 답이나 같은 틀린 점이 되풀이되면 그 코드를 버리고 다른 방법으로 새로 쓰게 한다."""
+    desc, shown = tasks[name][:2]; code, notes, seen, stuck, wrong = None, [], set(), 0, []
+    params = len(shown[0][0]); ex = "\n".join(f"{name}({', '.join(map(repr, a))}) -> {w!r}" for a, w in shown)
+    before = sum(h["kind"] == "try" and h["task"] == name and not h["pass"] for h in logs())
+    for i in range(TRIES):
+        if time.time() > end or STOP.is_set(): return False
+        hist = logs(); used = [h["style"] for h in hist if h["kind"] in ("try", "repeat") and h["task"] == name][-2:] if i or before else []
+        style = pick_style(hist, used)
+        p = f"파이썬 함수 `{name}`을 써라. 인자는 {params}개를 순서대로 받는다.\n할 일: {desc}\n보기:\n{ex}\n방법: {STYLES[style]}\n표준 모듈({', '.join(sorted(OKMOD))})만 쓰고 파일·인터넷·input은 쓰지 않는다.\n"
+        if stuck: p += "\n전에 쓴 답은 이렇게 틀렸다:\n- " + "\n- ".join(notes) + "\n그 답은 버렸다. 틀린 줄을 어떻게 바꿀지 주석 한 줄로 먼저 적고, 전과 다른 방법으로 처음부터 써라.\n"
+        elif code: p += f"\n방금 쓴 코드:\n```python\n{code[:1500]}```\n틀린 점:\n- " + "\n- ".join(notes) + "\n틀린 까닭을 고친 전체 함수를 다시 써라.\n"
+        else: p += similar(name, desc, tasks) + past_errors(hist)
+        p += tips(desc)
+        say(f"  {i+1}번째 시도({style}) ", end=""); t = time.time(); temp = min(1.0, .1 + .25 * i + .2 * stuck + (.2 if before else 0))
+        code = clean(ask(model, p, temp), name)
+        if shape(code) in seen:
+            stuck += 1; say(f"같은 답이라 버림 ({time.time()-t:.0f}초)"); log(kind="repeat", task=name, n=i + 1, style=style); continue
+        seen.add(shape(code)); last = notes; good, total, notes = grade(code, name, tasks[name]); ok = good == total
+        stuck = stuck + 1 if notes == last and not ok else 0
+        say(f"{good}/{total} {'통과' if ok else '실패'} ({time.time()-t:.0f}초)")
+        log(kind="try", task=name, n=i + 1, style=style, good=good, total=total, notes=notes, **{"pass": ok})
+        if ok:
+            say(f"  저장: {keep(name, code)}판")
+            if wrong: learn(desc, wrong, code)
+            return True
+        wrong = [x for x in notes if not x.startswith("숨긴")][:1] or wrong
+    return False
+def polish(model, name, tasks):
+    old = current(name); say("  더 단순하게 다듬기 ", end="")
+    new = clean(ask(model, f"이 함수는 이미 맞다. 결과를 바꾸지 말고 더 짧고 단순하게 고쳐라. 함수 이름 `{name}`은 그대로 둔다.\n할 일: {tasks[name][0]}\n```python\n{old}```", .4), name)
+    good, total, _ = grade(new, name, tasks[name]); better = good == total and size(new) <= size(old) * .95
+    say(f"나아짐, {keep(name, new)}판 저장" if better else "나아지지 않아 버림"); log(kind="polish", task=name, better=better)
+
+# ---------- 스스로 발전하기 ----------
+# 실력 시험: 연습에 쓰지 않는 문제. 틀려도 요령으로 배우지 않아야 점수가 진짜 실력이 된다.
+EXAM = {
+ "ex_run": ["글자 목록에서 같은 글자가 잇따라 나온 가장 긴 길이를 돌려준다. 비어 있으면 0", [[[["a","a","b"]],2],[[[]],0]], [[[["a","b","b","b","a"]],3],[[["x"]],1]]],
+ "ex_round": ["금액(원)을 100원 단위로 올림한 정수를 돌려준다. 0 이하이면 0", [[[1230],1300],[[500],500]], [[[1],100],[[-50],0],[[9901],10000]]],
+ "ex_minutes": ["'시:분' 시작과 끝을 받아 지난 분을 정수로 돌려준다. 끝이 시작보다 이르면 다음 날로 본다", [[["09:00","10:30"],90],[["23:30","00:15"],45]], [[["8:05","8:05"],0],[["12:00","11:59"],1439]]],
+ "ex_words": ["글에서 낱말(빈칸으로 나눔)마다 나온 횟수를 세어 많이 나온 낱말부터 이름 목록으로 돌려준다. 횟수가 같으면 가나다순", [[["b a b"],["b","a"]],[[""],[]]], [[["나 가 다"],["가","나","다"]],[["x y y x z"],["x","y","z"]]]],
+ "ex_change": ["금액(원)을 500, 100, 50, 10원 동전으로 가장 적게 바꿀 때 동전 개수를 돌려준다. 10원 미만은 버린다", [[[660],4],[[5],0]], [[[1000],2],[[990],10],[[0],0]]],
+ "ex_merge": ["[시작, 끝] 구간 목록을 받아 겹치거나 맞닿은 것을 합쳐 시작 순서로 돌려준다", [[[[[1,3],[2,5]]],[[1,5]]],[[[]],[]]], [[[[[6,8],[1,2],[2,4]]],[[1,4],[6,8]]],[[[[1,9],[2,3]]],[[1,9]]]]],
+ "ex_digits": ["글에 있는 숫자 글자를 모두 더한 정수를 돌려준다. 숫자가 없으면 0", [[["a1b2"],3],[["없음"],0]], [[["99"],18],[["2026년 1월"],11]]],
+ "ex_avg": ["숫자 목록에서 가장 큰 값과 가장 작은 값을 하나씩 뺀 평균을 소수 첫째 자리로 반올림한다. 숫자가 3개보다 적으면 0.0", [[[[1,2,9]],2.0],[[[5,5]],0.0]], [[[[10,20,30,40]],25.0],[[[1,1,2,2,9]],1.7]]],
+}
+# 스스로 고치면 위험한 주제. 연습 문제로 만들지 않는다.
+DANGER = re.compile("약|복용|의료|응급|치료|환자|혈압|혈당|체온|대피|독|감전|방사|소독|식중독|수혈|임신|아기|의사|병")
+grams = lambda s: {s[i:i+2] for i in range(len(s) - 1)}
+def near(a, b): a, b = grams(a), grams(b); return len(a & b) / (len(a | b) or 1)
+def tips(desc):
+    """지금 문제와 비슷한 요령을 두 개까지 붙인다. 시험을 통과한 것(또는 시험 중인 것)만 쓴다."""
+    r = sorted((x for x in load(LESSONS, []) if x["on"] and near(x["about"], desc) > .08), key=lambda x: -near(x["about"], desc))[:2]
+    return "\n전에 배운 요령:\n- " + "\n- ".join(x["tip"] for x in r) + "\n" if r else ""
+def learn(desc, wrong, code):
+    """고쳐서 맞힌 문제를 요령 후보로 남긴다. 시험에서 점수가 떨어지지 않아야 켜진다."""
+    ls = load(LESSONS, []); tip = f"'{desc[:70]}' 문제에서 이렇게 틀렸다가 고쳤다: {wrong[0][:200]}. 맞은 답:\n{code[:500]}"
+    if any(x["about"] == desc for x in ls): return
+    ls.append({"about": desc, "tip": tip, "from": "연습", "on": False, "tested": False}); store(LESSONS, ls[-200:]); say("  요령 후보로 적어 둠")
+def exam(model, stop=lambda: STOP.is_set()):
+    """시험 점수. 도중에 멈추면 None. 문제마다 한 번만, 늘 같은 조건으로 푼다."""
+    good = 0
+    for n, t in EXAM.items():
+        if stop(): return None
+        ex = "\n".join(f"{n}({', '.join(map(repr, a))}) -> {w!r}" for a, w in t[1])
+        p = f"파이썬 함수 `{n}`을 써라. 인자는 {len(t[1][0][0])}개를 순서대로 받는다.\n할 일: {t[0]}\n보기:\n{ex}\n표준 모듈({', '.join(sorted(OKMOD))})만 쓰고 파일·인터넷·input은 쓰지 않는다.\n" + tips(t[0])
+        g = grade(clean(ask(model, p, 0), n), n, t); good += g[0] == g[1]; say("O" if g[0] == g[1] else "X", end="")
+    say(f"  {good}/{len(EXAM)}"); return good
+def score(model, why):
+    say(f"[실력 시험] {why} ", end=""); g = exam(model)
+    if g is None: say("  멈춰서 이번 점수는 버림"); return None
+    s = load(SCORES, []); s.append({"t": time.strftime("%Y-%m-%d %H:%M"), "model": model, "good": g, "total": len(EXAM), "why": why}); store(SCORES, s[-500:]); return g
+def try_lessons(model):
+    """새 요령을 켜고 시험을 봐서, 점수가 떨어지면 도로 끈다."""
+    ls = load(LESSONS, []); new = [x for x in ls if not x["tested"]][:5]
+    if not new: return
+    old = next((s["good"] for s in reversed(load(SCORES, [])) if s["model"] == model), None)
+    if old is None: old = score(model, "처음 실력")
+    if old is None: return
+    for x in new: x["on"] = True
+    store(LESSONS, ls); now = score(model, f"새 요령 {len(new)}개")
+    keepit = now is not None and now >= old
+    for x in new: x["on"], x["tested"] = keepit, now is not None
+    store(LESSONS, ls)
+    if now is None: return
+    if not keepit: s = load(SCORES, []); s[-1]["why"] += "(버림)"; s.append({**s[-1], "good": old, "why": "되돌린 뒤"}); store(SCORES, s)
+    say(f"  새 요령 {len(new)}개 " + ("채택" if keepit else "버림") + f" ({old} → {now})"); log(kind="lesson", ok=keepit, old=old, now=now)
+def invent(model, tasks):
+    """새 연습 문제를 만들고, 따로 짠 답 셋이 모두 같은 결과를 낼 때만 '연습용' 도구로 둔다."""
+    pr = load(PRACTICE, []); names = [label(n, t)[0] for n, t in tasks.items()] + [x["title"] for x in pr]
+    seed = random.sample(names, min(4, len(names))); miss = [m["q"] for m in load(MISSES, []) if not DANGER.search(m["q"])][-2:]
+    say("[새 문제] ", end="")
+    p = ("생활에 쓸모 있는 작은 계산 함수 하나를 새로 생각해라. 이미 있는 것: " + ", ".join(names[-40:]) + ".\n" + f"참고: {', '.join(seed)}을(를) 합치거나 바꿔도 된다.\n" + (f"사용자가 전에 물었던 것: {' / '.join(miss)[:300]}\n" if miss else "")
+         + '의료·대피·안전은 다루지 않는다. 답은 JSON 하나만:\n{"title":"짧은 이름","desc":"입력 순서와 돌려줄 값, 반올림과 빈 값 규칙까지 한 문장","fields":["입력 이름"],"inputs":[[입력값],[입력값],[입력값],[입력값],[입력값]]}')
+    r = api("/chat/completions", {"model": model, "temperature": .9, "max_tokens": 500, "reasoning_effort": "none", "messages": [{"role": "user", "content": p}]})
+    s = unthink(r["choices"][0]["message"].get("content") or "")
+    try:
+        d = json.loads(s[s.index("{"):s.rindex("}") + 1]); title, desc, ins, fl = str(d["title"])[:30], str(d["desc"])[:300], d["inputs"], [str(x)[:30] for x in d["fields"]]
+        assert title and len(desc) > 10 and len(ins) >= 4 and all(isinstance(a, list) and len(a) == len(fl) > 0 for a in ins)
+    except Exception: say("문제 꼴이 맞지 않아 버림"); log(kind="invent", ok=False, why="꼴"); return False
+    if DANGER.search(title + desc): say("위험한 주제라 버림"); log(kind="invent", ok=False, why="주제"); return False
+    if title in names or any(near(desc, x) > .6 for x in [t[0] for t in tasks.values()] + [x["desc"] for x in pr]): say("이미 있는 것과 비슷해 버림"); log(kind="invent", ok=False, why="중복"); return False
+    say(title); outs, codes = [], []
+    for i, st in enumerate(STYLES.values()):
+        if STOP.is_set(): return False
+        c = clean(ask(model, f"파이썬 함수 `f`를 써라. 인자는 {len(fl)}개({', '.join(fl)})를 순서대로 받는다.\n할 일: {desc}\n부르는 꼴: f({', '.join(map(repr, ins[0]))})\n방법: {st}\n표준 모듈({', '.join(sorted(OKMOD))})만 쓰고 파일·인터넷·input은 쓰지 않는다.", .2 + .3 * i), "f")
+        o = execute(c, "f", ins); codes.append(c)
+        if any("err" in x for x in o) or outs and not all(same(a["ok"], b["ok"]) for a, b in zip(o, outs[0])): say("  답이 서로 달라 버림"); log(kind="invent", ok=False, why="불일치"); return False
+        outs.append(o)
+    if len({shape(c) for c in codes}) < 2 or len({json.dumps(x) for x in outs[0]}) < 2: say("  답이 너무 똑같아 확인이 안 됨. 버림"); log(kind="invent", ok=False, why="확인 안 됨"); return False
+    pr.append({"id": next_p(pr), "title": title, "desc": desc, "fields": fl, "code": min(codes, key=size), "cases": [[a, x["ok"]] for a, x in zip(ins, outs[0])]}); store(PRACTICE, pr)
+    say("  셋이 같은 답. 연습용으로 저장"); log(kind="invent", ok=True, title=title); return True
+@locked
+def accept(pid, ok):
+    """사람이 맞다고 확인한 연습용 도구만 정식 도구가 된다."""
+    pr = load(PRACTICE, []); x = next((x for x in pr if x["id"] == pid), None)
+    if not x: return "이미 처리했습니다."
+    if ok:
+        tasks = load_tasks(); n = "own_" + pid[2:]; h = len(x["cases"]) // 2
+        tasks[n] = [x["desc"], x["cases"][:-h], x["cases"][-h:], [x["title"]] + x["fields"]]; code = re.sub(rf"\b{x['fn']}\b" if "fn" in x else r"\bf\b(?=\()", n, x["code"])
+        g = grade(code, n, tasks[n])
+        if g[0] != g[1]: return "다시 시험하니 통과하지 못해 올리지 않았습니다."
+        keep(n, code); save_tasks(tasks)
+    store(PRACTICE, [y for y in pr if y["id"] != pid]); return "정식 도구로 올렸습니다." if ok else "버렸습니다."
+@locked
+def miss(q):
+    m = load(MISSES, []); q = q.strip()[:500]
+    if q and all(x["q"] != q for x in m): m.append({"t": time.strftime("%Y-%m-%d"), "q": q}); store(MISSES, m[-100:])
+@locked
+def forget(q): store(MISSES, [m for m in load(MISSES, []) if m["q"] != q])
+def report_card():
+    """선생님(Claude)에게 보낼 글. 여기 적힌 것 말고는 아무것도 나가지 않는다."""
+    tasks, hist = load_tasks(), logs(); bad = {}
+    for h in hist:
+        if h["kind"] == "try" and not h["pass"] and h["task"] in tasks and not current(h["task"]): bad[h["task"]] = h.get("notes", [])[:2]
+    inv = [h for h in hist if h["kind"] == "invent"]
+    return "svr 학습 요청\n" + json.dumps({"못 답한 질문": [m["q"] for m in load(MISSES, [])], "못 푼 할 일": {label(n, tasks[n])[0]: [tasks[n][0], v] for n, v in bad.items()},
+        "실력 시험": load(SCORES, [])[-6:], "요령": {"채택": sum(x["on"] for x in load(LESSONS, [])), "전체": len(load(LESSONS, []))}, "새 문제": {"성공": sum(h["ok"] for h in inv), "시도": len(inv)}, "도구": [label(n, t)[0] for n, t in tasks.items() if current(n)]}, ensure_ascii=False, indent=1)
+@locked
+def take_packs():
+    """선생님이 만든 묶음(packs 폴더의 json)을 받는다. 코드는 채점에 모두 통과해야 들어온다."""
+    PACKS.mkdir(parents=True, exist_ok=True); out = []
+    for p in sorted(PACKS.glob("*.json")):
+        d = load(p, None); tasks = load_tasks(); a = b = 0
+        if not isinstance(d, dict): p.replace(p.with_suffix(".bad")); out.append(f"{p.name}: 읽지 못함"); continue
+        for n, x in (d.get("tools") or {}).items():
+            try: t = x["task"]; assert re.fullmatch(r"[a-z][a-z0-9_]{1,40}", n) and n not in BASE and len(t) == 4 and len(t[1]) + len(t[2]) >= 4; g = grade(x["code"], n, t); assert g[0] == g[1]
+            except Exception: b += 1; continue
+            tasks[n] = t; save_tasks(tasks); a += 1
+            if current(n) != x["code"]: keep(n, x["code"])
+        ls = load(LESSONS, []); have = {x["tip"] for x in ls}
+        new = [{"about": str(x["about"])[:300], "tip": str(x["tip"])[:700], "from": "선생님", "on": False, "tested": False} for x in d.get("lessons") or [] if x.get("about") and x.get("tip") and x["tip"] not in have]
+        store(LESSONS, ls + new); done = set(d.get("answered") or []); store(MISSES, [m for m in load(MISSES, []) if m["q"] not in done])
+        p.replace(p.with_suffix(".done")); out.append(f"{p.name}: 도구 {a}개, 요령 {len(new)}개 받음" + (f", 도구 {b}개는 채점에 떨어져 버림" if b else ""))
+    for x in out: say("[선생님 묶음] " + x)
+    return out
+# ---------- 여러 PC가 배운 것 나누기 ----------
+# 공유 폴더(구글 드라이브 같은 동기화 폴더나 USB)에 PC마다 파일 하나를 둔다. 서버는 없다.
+# 나가는 것: 사람이 올린 도구와 채택한 요령뿐. 질문·대화·PC 이름·점수는 나가지 않는다.
+WAIT, PER = 10, 50  # 확인을 기다리는 '받은 도구'의 최대 개수, 한 PC에서 읽는 최대 개수
+def key(*a): return hashlib.sha256(json.dumps(a, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+def tool_key(desc, cases): return key(desc, sorted(json.dumps(c, ensure_ascii=False, sort_keys=True) for c in cases))
+@locked
+def next_p(pr):
+    c = load(CONF, {}); c["last_p"] = max([int(x["id"][2:]) for x in pr] + [c.get("last_p", 0)]) + 1; store(CONF, c); return f"p_{c['last_p']}"
+@locked
+def pc_id():
+    """컴퓨터 이름 대신 쓰는 아무 뜻 없는 번호."""
+    c = load(CONF, {})
+    if not c.get("pc"): c["pc"] = os.urandom(6).hex(); store(CONF, c)
+    return c["pc"]
+def shareable(tasks):
+    """나눌 수 있는 것 전부. 화면에 그대로 보여 주고 하나씩 뺄 수 있다."""
+    out = []
+    for n, t in tasks.items():
+        code = current(n)
+        if n in SEED or not code: continue
+        cases = t[1] + t[2]; k = tool_key(t[0], cases); l = label(n, t)
+        out.append({"k": k, "kind": "도구", "title": l[0], "data": {"title": l[0], "desc": t[0], "fields": l[1:], "cases": cases, "fn": "u_" + k, "code": re.sub(rf"\b{n}\b", "u_" + k, code)}})
+    for x in load(LESSONS, []):
+        if x["on"]: out.append({"k": key(x["tip"]), "kind": "요령", "title": x["about"], "data": {"about": x["about"], "tip": x["tip"]}})
+    return out
+def guess_share():
+    """구글 드라이브 앱이 만든 드라이브에서 'svr-공유' 폴더를 찾아 미리 적어 준다. 켜는 것은 사람이 누른다."""
+    if os.name != "nt": return ""
+    for root in [Path.home()] + [Path(f"{c}:/") for c in "DEFGHIJKLMNOPQRSTUVWXYZ"]:
+        try:
+            if not root.is_dir(): continue
+            for p in [root / "내 드라이브" / "svr-공유", root / "My Drive" / "svr-공유", *(root / ".shortcut-targets-by-id").glob("*/svr-공유")]:
+                if p.is_dir(): return str(p)
+        except OSError: pass
+    return ""
+def share_file(d): return Path(d) / f"svr-{pc_id()}.json"
+def give(d):
+    hide = set(load(CONF, {}).get("hide", [])); items = [x for x in shareable(load_tasks()) if x["k"] not in hide]
+    pack = {"svr": 1, "pc": pc_id(), "tools": [x["data"] for x in items if x["kind"] == "도구"], "lessons": [x["data"] for x in items if x["kind"] == "요령"]}
+    if load(share_file(d), None) != pack: store(share_file(d), pack)
+    return len(items)
+def good_tool(x):
+    """남이 보낸 도구의 꼴 검사. 어긋나면 AssertionError 등이 난다."""
+    cs = x["cases"]; assert all(isinstance(x[k], str) for k in ("title", "desc", "fn", "code")) and isinstance(x["fields"], list) and isinstance(cs, list)
+    assert 0 < len(x["title"]) <= 60 and 0 < len(x["desc"]) <= 1000 and len(x["code"]) <= 8000 and 4 <= len(cs) <= 50 and len(json.dumps(cs)) <= 50000
+    assert all(isinstance(c, list) and len(c) == 2 and isinstance(c[0], list) for c in cs) and len({len(c[0]) for c in cs}) == 1 and cs[0][0] and len(x["fields"]) <= len(cs[0][0])
+    k = tool_key(x["desc"], cs); assert x["fn"] == "u_" + k; return k
+def receive(d):
+    """다른 PC의 파일을 읽는다. 도구는 여기서 다시 채점해 '확인 대기'로, 요령은 이 PC의 실력 시험을 거쳐야 켜진다."""
+    me, tasks, seen = pc_id(), load_tasks(), set(load(CONF, {}).get("seen", [])); pcs, a, b, bad, left = set(), 0, 0, 0, 0
+    pr, ls = load(PRACTICE, []), load(LESSONS, [])
+    have = {tool_key(t[0], t[1] + t[2]) for t in tasks.values()} | {tool_key(x["desc"], x["cases"]) for x in pr}; tips_ = {x["tip"] for x in ls}
+    for p in sorted(Path(d).glob("svr-*.json")):
+        try: x = load(p, None) if p.stat().st_size <= 2_000_000 else None
+        except OSError: x = None
+        if not isinstance(x, dict) or x.get("svr") != 1 or not isinstance(x.get("pc"), str): bad += 1; continue
+        if x["pc"] == me: continue
+        pcs.add(x["pc"])
+        for t in (x["tools"] if isinstance(x.get("tools"), list) else [])[:PER]:
+            try: k = good_tool(t)
+            except Exception: bad += 1; continue
+            if k in have or k in seen: continue
+            if sum("from" in y for y in pr) >= WAIT: left += 1; continue
+            seen.add(k)
+            try: ok = not DANGER.search(t["title"] + t["desc"]); g = grade(t["code"], t["fn"], [t["desc"], t["cases"], []]) if ok else (0, 1)
+            except Exception: g = (0, 1)
+            if g[0] != g[1]: bad += 1; continue
+            pr.append({"id": next_p(pr), "title": t["title"], "desc": t["desc"], "fields": [str(f)[:30] for f in t["fields"]], "fn": t["fn"], "code": t["code"], "cases": t["cases"], "from": "다른 PC"}); a += 1
+        for t in (x["lessons"] if isinstance(x.get("lessons"), list) else [])[:PER]:
+            if not isinstance(t, dict) or not all(isinstance(t.get(k), str) and 0 < len(t[k]) <= n for k, n in (("about", 1000), ("tip", 2000))): bad += 1; continue
+            k = key(t["tip"])
+            if k in seen or t["tip"] in tips_: continue
+            seen.add(k); tips_.add(t["tip"]); ls.append({"about": t["about"], "tip": t["tip"], "from": "다른 PC", "on": False, "tested": False}); b += 1
+    store(PRACTICE, pr); store(LESSONS, ls); setconf(seen=sorted(seen))
+    return f"다른 PC {len(pcs)}대에서 도구 {a}개(확인 대기), 요령 {b}개(시험 대기) 받음" + (f", {left}개는 다음에 받음" if left else "") + (f", {bad}개는 검사에 떨어져 버림" if bad else "")
+@locked
+def sync(quiet=False):
+    """공유 폴더를 정했을 때만 주고받는다. 폴더가 없으면(인터넷·USB 끊김) 학습은 그대로 이어 간다."""
+    d = load(CONF, {}).get("share")
+    if not d: return "공유 폴더를 정하지 않아 나누지 않습니다."
+    if not Path(d).is_dir(): m = f"공유 폴더를 찾지 못해 이번에는 나누지 않습니다: {d}"
+    else:
+        try: r = receive(d); m = f"{r}. 내 것 {give(d)}개 올려 둠."; JOB["synced"] = time.strftime("%H:%M")
+        except OSError as e: m = f"공유 폴더를 읽거나 쓰지 못했습니다: {e.strerror or type(e).__name__}"
+    if not quiet or m != JOB.get("sync_msg"): say("[나누기] " + m)
+    JOB["sync_msg"] = m; return m
+@locked
+def set_share(d):
+    """폴더를 바꾸거나 끈다. 끄거나 옮기면 전 폴더에서 내 파일을 지운다."""
+    d = d.strip().strip('"'); c = load(CONF, {}); old = c.get("share")
+    if d and not (Path(d).is_absolute() and Path(d).is_dir()): return "그런 폴더가 없습니다. 탐색기 주소창의 경로를 그대로 붙여 넣어 주세요."
+    if old and old != d:
+        try: share_file(old).unlink(missing_ok=True)
+        except OSError: pass
+    setconf(share=d); return sync() if d else "나누기를 껐습니다. 공유 폴더에서 이 PC의 파일을 지웠습니다."
+# ---------- 새 판(패치) 받기 ----------
+# 공유 폴더나 인터넷에서 patch-svr.json을 받는다. 서명이 맞고 자체 시험을 통과해야 바꾼다.
+ME = Path(__file__).resolve(); PREV = ME.with_name("svr.py.prev"); PATCH = "patch-svr.json"
+def signed(version, code, note, sig):
+    """RSA 3072, PKCS#1 v1.5, SHA-256."""
+    msg = f"svr-patch\n{version}\n{hashlib.sha256(code).hexdigest()}\n{note}".encode(); size = (PUB.bit_length() + 7) // 8
+    tail = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(msg).digest()
+    return len(sig) == size and pow(int.from_bytes(sig, "big"), 65537, PUB) == int.from_bytes(b"\0\1" + b"\xff" * (size - 3 - len(tail)) + b"\0" + tail, "big")
+def fetch():
+    """받을 수 있는 패치 글들. 인터넷은 여섯 시간에 한 번, 끊겨 있었으면 다음 차례에 다시 본다."""
+    out, d, url = [], load(CONF, {}).get("share"), PATCH_URL
+    try:
+        p = Path(d) / PATCH if d else None
+        if p and p.is_file() and p.stat().st_size < 2_000_000: out.append(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError): pass
+    if url.startswith("https://") and time.time() - JOB.get("net_ok", 0) > 6 * 3600:
+        try:
+            with urllib.request.urlopen(url, timeout=8) as r: out.append(r.read(2_000_000).decode()); JOB["net_ok"] = time.time()
+        except (OSError, ValueError): pass
+    return out
+@locked
+def patch():
+    """새 판이 있으면 바꿔 넣고 True. 쓰던 판은 svr.py.prev로 남긴다."""
+    skip = load(CONF, {}).get("skip", 0); best = None
+    for raw in fetch():
+        try:
+            x = json.loads(raw); v, note, code, sig = x["version"], x["note"], base64.b64decode(x["code"], validate=True), bytes.fromhex(x["sig"])
+            assert type(v) is int and isinstance(note, str) and signed(v, code, note, sig)
+        except Exception: say("[새 판] 서명이 맞지 않는 파일이라 무시했습니다."); continue
+        if v > max(VERSION, skip, JOB.get("got", 0)) and (not best or v > best[0]): best = (v, note, code)
+    if not best: return False
+    v, note, code = best; new = ME.with_name("svr_new.py")
+    try:
+        new.write_bytes(code); p = subprocess.run([sys.executable, str(new), "selftest"], capture_output=True, timeout=180, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if p.returncode or p.stdout.decode("utf-8", "replace").strip() != f"svr-ok {v}": setconf(skip=v); say(f"[새 판] {v}판이 자체 시험에 떨어져 쓰지 않습니다."); return False
+        shutil.copyfile(ME, PREV); patient(lambda: new.replace(ME))
+    except (OSError, subprocess.TimeoutExpired) as e: say(f"[새 판] 바꾸지 못했습니다: {type(e).__name__}"); return False
+    finally: new.unlink(missing_ok=True)
+    JOB["got"] = v; say(f"[새 판] {v}판을 받았습니다. {note}".strip() + " 다음에 켤 때부터 씁니다."); log(kind="patch", version=v); return True
+@locked
+def rollback():
+    """이전 판으로 되돌리고, 되돌린 판은 다시 받지 않는다."""
+    if not PREV.exists(): return "되돌릴 이전 판이 없습니다."
+    m = re.search(r"^VERSION = (\d+)", ME.read_text(encoding="utf-8"), re.M); setconf(skip=int(m[1]) if m else VERSION)
+    patient(lambda: PREV.replace(ME)); JOB.pop("got", None); return "이전 판으로 되돌렸습니다. svr을 껐다 켜면 바뀝니다."
+def selftest():
+    for n in BASE:
+        g = grade(BASE[n], n, SEED[n])
+        if g[0] != g[1]: raise Halt(n)
+    print(f"svr-ok {VERSION}")
+def syncer(every=600):
+    """svr이 켜져 있는 동안 10분마다 주고받고 새 판을 본다. 코딩 중에는 run()이 알아서 나눈다."""
+    while True:
+        threading.Event().wait(every)
+        if running(): continue
+        try:
+            if load(CONF, {}).get("share"): sync(quiet=True)
+            patch()
+        except Exception as e: say(f"[나누기] 이번에는 건너뜁니다: {type(e).__name__}")
+def restart():
+    """새 판을 켠다. 켜자마자 죽으면 이전 판으로 되돌리고 False."""
+    t = time.time()
+    try: r = subprocess.call([sys.executable, str(ME), *sys.argv[1:]])
+    except KeyboardInterrupt: return True
+    if r and time.time() - t < 20: rollback(); say("[새 판] 새 판이 켜지지 않아 이전 판으로 되돌렸습니다."); return False
+    return True
+def practise(model, end):
+    """할 일이 다 끝나면 하는 연습: 요령 시험, 그다음 새 문제."""
+    if not any(s["model"] == model for s in load(SCORES, [])): score(model, "처음 실력")
+    try_lessons(model)
+    while time.time() < end and not STOP.is_set() and len(load(PRACTICE, [])) < 30: invent(model, load_tasks())
+    if len(load(PRACTICE, [])) >= 30: say("확인을 기다리는 연습용 도구가 30개라 새로 만들지 않습니다.")
+def idle_seconds():
+    """키보드·마우스를 안 쓴 시간(초). 알 수 없으면 None이고, 그때는 자동 연습을 하지 않는다."""
+    if os.name != "nt": return None
+    try:
+        import ctypes
+        class L(ctypes.Structure): _fields_ = [("size", ctypes.c_uint), ("t", ctypes.c_uint)]
+        x = L(ctypes.sizeof(L), 0)
+        return ((ctypes.windll.kernel32.GetTickCount() - x.t) & 0xFFFFFFFF) / 1000 if ctypes.windll.user32.GetLastInputInfo(ctypes.byref(x)) else None
+    except Exception: return None
+IDLE, BACK, DAILY = 600, 30, 60  # 10분 안 쓰면 시작, 30초 안에 쓰면 멈춤, 하루 최대 60분
+def watcher():
+    auto, start = False, 0; c = load(CONF, {})
+    if c.get("busy"): setconf(busy=False, auto=False); say("지난번 자동 연습 도중에 컴퓨터나 svr이 꺼졌습니다. 안전을 위해 자동 연습을 껐습니다.")
+    while True:
+        time.sleep(5); i = idle_seconds(); c = load(CONF, {}); day = time.strftime("%Y-%m-%d"); used = c.get("used", 0) if c.get("day") == day else 0
+        if auto and not running(): auto = False; JOB["gentle"] = False; setconf(busy=False, day=day, used=used + (time.time() - start) / 60); continue
+        if auto and (i is None or i < BACK or not c.get("auto", False)) and not STOP.is_set(): STOP.set(); say("컴퓨터를 쓰셔서 연습을 멈춥니다."); continue
+        if not auto and i is not None and i >= IDLE and c.get("auto", False) and used < DAILY and not running():
+            setconf(busy=True); JOB["gentle"] = True
+            auto, start = True, time.time(); JOB["t"] = threading.Thread(target=work, daemon=True); JOB["t"].start()
+def run(minutes=20):
+    STOP.clear(); take_packs(); sync(); tasks, model = load_tasks(), brain(); end = time.time() + minutes * 60
+    say(f"두뇌: {model} / 최대 {minutes:g}분 / 멈추려면 Ctrl+C\n")
+    fails = {n: sum(h["kind"] == "try" and h["task"] == n and not h["pass"] for h in logs()) for n in tasks}
+    try:
+        for name in sorted((n for n in tasks if not current(n)), key=fails.get):
+            if time.time() > end or STOP.is_set(): break
+            say(f"[만들기] {label(name, tasks[name])[0]}"); solve(model, name, tasks, end)
+        hist = logs(); polished = [h["task"] for h in hist if h["kind"] == "polish"]
+        for name in sorted((n for n in tasks if current(n) and current(n) != BASE.get(n)), key=polished.count):
+            if time.time() > end or STOP.is_set() or polished.count(name) >= 2: break
+            say(f"[다듬기] {label(name, tasks[name])[0]}"); polish(model, name, tasks)
+        if time.time() < end and not STOP.is_set(): practise(model, end)
+    except KeyboardInterrupt: say("\n멈췄습니다. 통과한 것은 모두 저장되어 있습니다.")
+    if load(CONF, {}).get("share"): sync()
+    say(); report()
+
+def report():
+    tasks, hist = load_tasks(), logs(); tr = [h for h in hist if h["kind"] == "try"]; done = [n for n in tasks if current(n)]
+    print(f"할 일 {len(tasks)}개 가운데 {len(done)}개 완성")
+    for n in tasks: print(f"  {'O' if n in done else 'X'} {label(n, tasks[n])[0]}" + (f" ({len(versions(n))}판)" if n in done else ""))
+    first = [h["pass"] for h in tr if h["n"] == 1]; pc = lambda r: f"{100*sum(r)//len(r)}%"
+    if len(first) >= 20: print(f"첫 시도 성공률: 처음 10번 {pc(first[:10])} → 최근 10번 {pc(first[-10:])}")
+    elif first: print(f"첫 시도 성공률: {pc(first)} ({len(first)}번. 20번이 넘으면 처음과 최근을 비교해 보여 줍니다)")
+    for s in STYLES:
+        r = [h["pass"] for h in tr if h["style"] == s]
+        if r: print(f"  방식 '{s}': {pc(r)} ({len(r)}번)")
+
+def lit(s): return json.loads(json.dumps(ast.literal_eval(s)))
+def label(n, t): return (t[3] if len(t) > 3 else LABEL.get(n)) or [n]
+def add_task(title, desc, lines):
+    """새 할 일을 저장한다. 뒤쪽 절반의 예는 AI에게 숨긴다. (됐는지, 안내)"""
+    tasks, cases, title, desc = load_tasks(), [], title.strip(), desc.strip()
+    for i, x in enumerate((x for x in lines.splitlines() if x.strip()), 1):
+        try: a, w = x.rsplit("=>", 1); cases.append([lit(f"[{a}]"), lit(w.strip())])
+        except Exception: return False, f"예시 {i}번째 줄을 읽지 못했습니다. '입력 => 답' 꼴인지, 글자에 따옴표가 있는지 봐 주세요."
+    if not title or not desc or len(cases) < 4: return False, "이름, 설명, 예시 4개가 있어야 채점할 수 있습니다."
+    if len({len(c[0]) for c in cases}) > 1 or not cases[0][0]: return False, "예시마다 입력 개수가 같아야 합니다."
+    k = 1
+    while f"my_tool_{k}" in tasks: k += 1
+    h = len(cases) // 2; tasks[f"my_tool_{k}"] = [desc, cases[:-h], cases[-h:], [title]]; save_tasks(tasks)
+    return True, f"추가했습니다. 뒤쪽 예시 {h}개는 AI에게 숨기고 채점에만 씁니다."
+def add():
+    t, d, x = input("이름: "), input("무엇을 하는 함수인가요: "), []
+    print("예시를 4개 이상 적고, 끝나면 그냥 엔터.  꼴) 3, 5 => 8   또는  '가나' => 2")
+    while l := input(f"{len(x)+1}: ").strip(): x.append(l)
+    print(add_task(t, d, "\n".join(x))[1])
+def choose(names):
+    for i, n in enumerate(names, 1): print(f" {i}. {label(n, load_tasks()[n])[0]}")
+    s = input("번호: ").strip(); return names[int(s) - 1] if s.isdigit() and 0 < int(s) <= len(names) else None
+def use():
+    tasks = load_tasks(); n = choose([n for n in tasks if current(n)])
+    if not n: return print("고른 도구가 없습니다.")
+    a, w = tasks[n][1][0]; print(tasks[n][0] + f"\n예) {', '.join(map(repr, a))}  → {w!r}")
+    try: r = execute(current(n), n, [lit(f"[{input('입력: ')}]")])[0]
+    except Exception: return print("입력을 읽지 못했습니다. 예처럼 적어 주세요.")
+    print("결과:", r.get("ok", r.get("err")))
+def undo_one(n):
+    v = versions(n)
+    if len(v) < 2: return "되돌릴 이전 판이 없습니다."
+    v[-1].replace(v[-1].with_suffix(".old")); log(kind="undo", task=n); return "이전 판으로 되돌렸습니다."
+def undo():
+    n = choose([n for n in load_tasks() if len(versions(n)) > 1]); print(undo_one(n) if n else "되돌릴 도구가 없습니다.")
+
+# ---------- 대화 ----------
+def talk(messages):
+    """답을 조각조각 내준다."""
+    body = {"model": brain(chat=True), "stream": True, "reasoning_effort": "none", "max_tokens": 800, "temperature": .4, "messages": [{"role": "system", "content": "한국어로 짧고 분명하게 답한다. 모르면 모른다고 한다."}] + messages[-6:]}
+    rq = urllib.request.Request(URL + "/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=900) as r:
+        for l in r:
+            l = l.decode().strip()
+            if l.startswith("data: {"):
+                c = json.loads(l[6:]).get("choices") or [{}]; x = c[0].get("delta", {}).get("content")
+                if x: yield x
+def chat():
+    ms = []; print("그냥 엔터를 누르면 끝납니다.")
+    while q := input("나: ").strip():
+        ms.append({"role": "user", "content": q}); s = ""; print("svr: ", end="", flush=True)
+        for x in talk(ms): s += x; print(x, end="", flush=True)
+        print(); ms.append({"role": "assistant", "content": s})
+
+# ---------- 버튼 화면: 이 기기 안에서만 열린다 ----------
+PORT, JOB = int(os.environ.get("SVR_PORT", 8765)), {"t": None}
+PAGE = r"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>svr</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#070f26);--ink:light-dark(#0b1f4b,#eef2ff);--box:light-dark(#eef1f8,#14204a);--a:light-dark(#c70d4d,#ff7ba8)}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Noto Sans KR",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+header{background:#0b1f4b;color:#fff;padding:20px 16px 0;position:sticky;top:0;z-index:1}h1{font-size:28px;line-height:1.1;margin:0 0 12px}nav{display:flex}
+nav button{flex:1;background:none;color:#fff;border-radius:0;border-bottom:4px solid transparent}nav button[aria-selected=true]{border-color:#ff5c93;font-weight:700}
+main{max-width:680px;margin:auto;padding:18px 16px 40px}section[hidden],[hidden]{display:none!important}h2{font-size:21px;margin:22px 0 8px}p{margin:4px 0 12px}
+button{font:inherit;min-height:50px;border:0;border-radius:10px;background:var(--box);color:var(--ink);padding:8px 12px;cursor:pointer}button.go{background:#c70d4d;color:#fff;font-weight:700;width:100%}button:disabled{opacity:.45}:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}.grid button{min-height:64px;font-weight:700}
+label{display:block;margin-bottom:12px;font-weight:700}input,textarea{font:inherit;font-weight:400;width:100%;padding:11px;border:2px solid var(--box);border-radius:10px;background:var(--bg);color:var(--ink);margin-top:4px}textarea{min-height:110px}
+output{display:block;font-size:24px;font-weight:700;color:var(--a);margin:14px 0;white-space:pre-wrap}#log{background:var(--box);border-radius:10px;padding:12px;height:300px;overflow:auto;white-space:pre-wrap;font-size:15px;margin:12px 0}
+.ck{display:flex;gap:10px;align-items:center}.ck input{width:24px;height:24px;margin:0}pre{white-space:pre-wrap;margin:0 0 10px;font-size:15px}#pr .row button,#ms button{background:var(--bg)}#msgs>button{margin:0 0 14px}.row{display:flex;gap:10px}.row>*{flex:1}.m{background:var(--box);border-radius:10px;padding:10px 12px;margin:0 0 10px;white-space:pre-wrap}.m.me{background:#0b1f4b;color:#fff;margin-left:15%}small{font-size:14px;display:block}
+</style></head><body><header><h1>svr</h1><nav role="tablist"><button role="tab" data-t="tools">도구</button><button role="tab" data-t="work">코딩</button><button role="tab" data-t="chat">대화</button><button role="tab" data-t="grow">발전</button></nav></header><main>
+<section id="tools"><div id="list"><p id="none">아직 만든 도구가 없습니다. '코딩'에서 시작을 눌러 주세요.</p><div class="grid" id="done"></div><h2 id="th">아직 못 만든 것</h2><p id="todo"></p></div>
+<div id="one" hidden><button id="back">← 목록</button><h2 id="ot"></h2><p id="od"></p><form id="uf"><div id="fields"></div><button class="go">계산하기</button></form><output id="res"></output><button id="undo">이전 판으로 되돌리기</button></div></section>
+<section id="work" hidden><div class="row"><button class="go" id="start">20분 코딩 시작</button><button id="stop">멈춤</button></div><small>멈춤은 지금 생각이 끝난 뒤에 됩니다. 충전기를 꽂고 쓰세요.</small><div id="log"></div><h2>할 일 추가</h2>
+<form id="af"><label>이름<input id="at" placeholder="예: 할인 가격" maxlength="30"></label><label>무엇을 하나요<textarea id="ad" placeholder="예: 가격과 할인율(%)을 받아 할인된 가격을 정수로 돌려준다"></textarea></label><label>예시 4개 이상(한 줄에 하나, 입력 => 답)<textarea id="ae" placeholder="10000, 20 => 8000&#10;5000, 0 => 5000&#10;글자는 따옴표로: '가나' => 2"></textarea></label><button class="go">추가</button></form><p id="am" role="status"></p></section>
+<section id="chat" hidden><div id="msgs"></div><form id="cf"><label>질문<textarea id="q"></textarea></label><button class="go" id="send">보내기</button></form><small>코딩용 모델이라 틀린 말을 할 수 있습니다. 의료·대피 정보는 공식 자료로 확인하세요.</small></section>
+<section id="grow" hidden><p id="gs"></p><label class="ck"><input type="checkbox" id="auto"> 컴퓨터를 10분 넘게 안 쓰면 스스로 연습</label><small id="an"></small>
+<h2>확인을 기다리는 연습용 도구</h2><small>AI가 만들었거나 다른 PC에서 온 것이라 틀릴 수 있습니다. 예시의 답이 맞는지 보고 올려 주세요.</small><div id="pr"></div>
+<h2>다른 PC와 나누기</h2><small>모든 PC에서 같은 공유 폴더(구글 드라이브 같은 동기화 폴더나 USB)를 정하면 배운 것을 svr이 켜져 있는 동안 10분마다 주고받습니다. 아래 목록만 나가고 질문·대화는 나가지 않습니다.</small><form id="sf"><label>공유 폴더<input id="sd" placeholder="예: G:\내 드라이브\svr"></label><button class="go">이 폴더로 나누기</button></form><p id="sm" role="status"></p><div class="row"><button id="sy">지금 나누기</button><button id="so">나누기 끄기</button></div><div id="si"></div>
+<h2>새 판</h2><p id="pv" role="status"></p><div class="row"><button id="pc">새 판 확인</button><button id="pb">이전 판으로</button></div>
+<h2>못 답한 질문</h2><small>대화에서 '못 풀었어요'를 누른 질문입니다. 보내기 싫은 것은 지우세요.</small><div id="ms"></div>
+<h2>선생님(Claude)에게 보내기</h2><small>아래 글만 복사됩니다. 저절로 나가는 것은 없습니다.</small><textarea id="card" readonly></textarea><button class="go" id="copy">복사</button></section></main><script>{
+const $=i=>document.getElementById(i),post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json','X-Svr':'1'},body:JSON.stringify(b||{})});
+let S={tasks:[]},cur=null,talk=[],busy=false;const el=(t,x,c)=>{const e=document.createElement(t);e.textContent=x;if(c)e.className=c;return e};
+const tab=t=>{for(const s of ['tools','work','chat','grow'])$(s).hidden=s!==t;document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));if(t==='grow')grow()};
+async function act(u,b){const r=await(await post(u,b)).json();if(r.msg)$('gs').textContent=r.msg;await grow(!!r.msg);load()}
+async function grow(keep){const g=await(await fetch('/grow')).json(),s=g.scores;if(keep!==true)$('gs').textContent=s.length?`실력 시험: 처음 ${s[0].good}/${s[0].total}, 지금 ${s.at(-1).good}/${s.at(-1).total} (${s.length}번 봄). 채택한 요령 ${g.tips}개.`:'아직 실력 시험을 보지 않았습니다. 연습을 시작하면 먼저 봅니다.';
+ $('auto').checked=g.auto;$('an').textContent=g.idle?`오늘 ${Math.round(g.used)}분 연습함(하루 최대 ${g.daily}분). 이 창이 켜져 있을 때만 합니다.`:'이 기기에서는 자동 연습을 쓸 수 없습니다. 코딩 탭에서 시작을 누르세요.';$('card').value=g.card;
+ $('pr').replaceChildren(...(g.practice.length?g.practice.map(x=>{const d=el('div','','m');d.append(el('b',x.title+(x.from?' ('+x.from+'에서 옴)':'')),el('p',x.desc),el('pre',x.cases.slice(0,4).map(c=>c[0].map(v=>JSON.stringify(v)).join(', ')+' → '+JSON.stringify(c[1])).join('\n')));const r=el('div','','row'),y=el('button','맞아요, 올리기'),n=el('button','버리기');y.onclick=()=>act('/accept',{name:x.id,ok:true});n.onclick=()=>act('/accept',{name:x.id,ok:false});r.append(y,n);d.append(r);return d}):[el('p','없습니다.')]));
+ $('pv').textContent=`지금 ${g.version}판`+(g.got?`, ${g.got}판을 받아 둠(껐다 켜면 바뀜)`:'');$('pb').hidden=!g.prev;if(!$('sm').textContent&&g.synced)$('sm').textContent='마지막으로 나눈 때: '+g.synced;
+ if(document.activeElement!==$('sd'))$('sd').value=g.share||g.guess;$('sy').disabled=$('so').disabled=!g.share;
+ $('si').replaceChildren(...(g.items.length?g.items.map(x=>{const l=el('label','','ck'),i=document.createElement('input');i.type='checkbox';i.checked=!x.hide;i.onchange=()=>share('/hide',{k:x.k,on:!i.checked});l.append(i,el('span',x.kind+': '+x.title));return l}):[el('p','아직 나눌 것이 없습니다. 도구를 올리거나 요령이 채택되면 여기에 나옵니다.')]));
+ $('ms').replaceChildren(...(g.misses.length?g.misses.map(q=>{const d=el('div','','m');d.append(el('p',q));const b=el('button','지우기');b.onclick=()=>act('/forget',{q});d.append(b);return d}):[el('p','없습니다.')]))}
+async function share(u,b){$('sm').textContent='나누는 중';const r=await(await post(u,b)).json();$('sm').textContent=r.msg;await grow(true);load()}
+$('sf').onsubmit=e=>{e.preventDefault();const d=$('sd').value.trim();if(d)share('/share',{dir:d});else $('sm').textContent='폴더 경로를 적어 주세요.'};$('sy').onclick=()=>share('/share',{});$('so').onclick=()=>share('/share',{dir:''});
+for(const [i,u] of [['pc','/patch'],['pb','/rollback']])$(i).onclick=async()=>{$('pv').textContent='확인하는 중';const r=await(await post(u)).json();await grow(true);$('pv').textContent=r.msg};
+$('auto').onchange=()=>post('/auto',{on:$('auto').checked});
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('card').value);$('copy').textContent='복사됨'}catch(e){$('card').select();$('copy').textContent='글이 선택됐습니다'}setTimeout(()=>$('copy').textContent='복사',2000)};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.t));tab('tools');
+async function load(){try{S=await(await fetch('/state')).json()}catch(e){$('log').textContent='svr이 꺼져 있습니다. 다시 켜 주세요.';return}
+ const d=S.tasks.filter(t=>t.v),n=S.tasks.filter(t=>!t.v),k=JSON.stringify(d.map(t=>t.name));
+ if($('done').dataset.k!==k){$('done').dataset.k=k;$('done').replaceChildren(...d.map(t=>{const b=el('button',t.title);b.onclick=()=>open1(t);return b}))}
+ $('none').hidden=!!d.length;$('th').hidden=!n.length;$('todo').textContent=n.map(t=>t.title).join(', ');
+ const g=$('log'),end=g.scrollTop+g.clientHeight>g.scrollHeight-30,x=(S.running?'':S.log?'':'아직 기록이 없습니다.')+S.log;if(g.textContent!==x){g.textContent=x;if(end)g.scrollTop=1e9}
+ $('start').disabled=S.running||busy;$('start').textContent=S.running?'코딩하는 중':'20분 코딩 시작';$('stop').disabled=!S.running;$('send').disabled=S.running||busy;$('send').textContent=S.running?'코딩이 끝나면 쓸 수 있습니다':busy?'답하는 중':'보내기'}
+function open1(t){cur=t;$('list').hidden=true;$('one').hidden=false;$('ot').textContent=t.title;$('od').textContent=t.desc;$('res').textContent='';$('undo').hidden=t.v<2;
+ $('fields').replaceChildren(...t.ex.map((v,i)=>{const l=el('label',t.fields[i]||('입력 '+(i+1))),big=typeof v==='object',f=document.createElement(big?'textarea':'input');f.id='f'+i;f.value=big?JSON.stringify(v,null,1):v;if(typeof v==='number')f.inputMode='text';l.append(f);return l}))}
+$('back').onclick=()=>{$('one').hidden=true;$('list').hidden=false};
+$('uf').onsubmit=async e=>{e.preventDefault();$('res').textContent='계산 중';const r=await(await post('/use',{name:cur.name,args:cur.ex.map((_,i)=>$('f'+i).value)})).json();$('res').textContent=r.msg};
+$('undo').onclick=async()=>{const r=await(await post('/undo',{name:cur.name})).json();$('res').textContent=r.msg;$('undo').hidden=r.v<2};
+$('start').onclick=async()=>{$('start').disabled=true;await post('/run');load()};$('stop').onclick=async()=>{$('stop').disabled=true;await post('/stop')};
+$('af').onsubmit=async e=>{e.preventDefault();const r=await(await post('/add',{title:$('at').value,desc:$('ad').value,lines:$('ae').value})).json();$('am').textContent=r.msg;if(r.ok){e.target.reset();load()}};
+$('cf').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q||busy)return;busy=true;$('send').disabled=true;$('q').value='';talk.push({role:'user',content:q});const a=el('p','생각 중…','m');$('msgs').append(el('p',q,'m me'),a);let s='';
+ try{const r=await post('/chat',{messages:talk.slice(-6)}),rd=r.body.getReader(),dc=new TextDecoder();for(;;){const{done,value}=await rd.read();if(done)break;s+=dc.decode(value,{stream:true});a.textContent=s}}catch(x){s=s||'답을 받지 못했습니다.';a.textContent=s}
+ talk.push({role:'assistant',content:s});busy=false;load();const w=el('button','못 풀었어요');w.onclick=async()=>{await post('/miss',{q});w.textContent='적어 뒀습니다';w.disabled=true};$('msgs').append(w)};
+load();setInterval(load,2000)}</script></body></html>
+"""
+def running(): return bool(JOB["t"] and JOB["t"].is_alive())
+def work():
+    try: run(20)
+    except Halt as e: say(str(e))
+    except Exception as e: say(f"멈췄습니다: {type(e).__name__} {e}")
+def convert(v, ex):
+    if isinstance(ex, str): return v
+    v = lit(v.strip())
+    if isinstance(v, bool) or (isinstance(v, (int, float)) != isinstance(ex, (int, float))) or (isinstance(ex, (list, dict)) and type(v) != type(ex)): raise ValueError
+    return v
+class Web(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def send(self, body, kind="application/json", code=200):
+        b = (body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)).encode(); self.send_response(code)
+        for k, v in (("Content-Type", kind + "; charset=utf-8"), ("Content-Length", str(len(b))), ("Cache-Control", "no-store"), ("X-Frame-Options", "DENY")): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(b)
+    def mine(self): return self.headers.get("Host") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
+    def do_GET(self):
+        if not self.mine(): return self.send({}, code=403)
+        if self.path == "/": return self.send(PAGE, "text/html")
+        if self.path == "/grow":
+            try: card = report_card()
+            except Halt as e: card = str(e)
+            c = load(CONF, {}); return self.send({"scores": load(SCORES, []), "tips": sum(x["on"] for x in load(LESSONS, [])), "auto": c.get("auto", False), "idle": idle_seconds() is not None, "used": c.get("used", 0) if c.get("day") == time.strftime("%Y-%m-%d") else 0, "daily": DAILY,
+                "practice": [{k: v for k, v in x.items() if k != "code"} for x in load(PRACTICE, [])], "misses": [m["q"] for m in load(MISSES, [])], "card": card,
+                "share": c.get("share", ""), "guess": "" if c.get("share") else guess_share(), "synced": JOB.get("synced", ""), "version": VERSION, "got": JOB.get("got", 0), "prev": PREV.exists(), "items": [{"k": x["k"], "kind": x["kind"], "title": x["title"], "hide": x["k"] in c.get("hide", [])} for x in (shareable(load_tasks()) if TASKS.exists() else [])]})
+        if self.path != "/state": return self.send({}, code=404)
+        try: tasks, note = load_tasks(), ""
+        except Halt as e: tasks, note = {}, str(e)
+        self.send({"running": running(), "log": note or "".join(a + b for a, b in LINES), "tasks": [{"name": n, "title": label(n, t)[0], "fields": label(n, t)[1:], "desc": t[0], "ex": t[1][0][0], "v": len(versions(n))} for n, t in tasks.items()]})
+    def do_POST(self):
+        # 다른 웹사이트가 몰래 부르지 못하게 막는다
+        if not self.mine() or self.headers.get("X-Svr") != "1" or self.headers.get("Origin") not in (None, f"http://{self.headers.get('Host')}"): return self.send({}, code=403)
+        try: d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 200000)) or b"{}"); tasks = load_tasks()
+        except Halt as e: return self.send({"ok": False, "msg": str(e)})
+        except ValueError: return self.send({}, code=400)
+        n = d.get("name")
+        if self.path == "/run":
+            if not running(): JOB["t"] = threading.Thread(target=work, daemon=True); JOB["t"].start()
+            return self.send({"ok": True})
+        if self.path == "/stop": STOP.set(); return self.send({"ok": True})
+        if self.path == "/add":
+            ok, m = add_task(str(d.get("title", "")), str(d.get("desc", "")), str(d.get("lines", ""))); return self.send({"ok": ok, "msg": m})
+        if self.path == "/miss": miss(str(d.get("q", ""))); return self.send({"ok": True})
+        if self.path == "/forget": forget(d.get("q")); return self.send({"ok": True})
+        if self.path == "/auto": setconf(auto=bool(d.get("on"))); return self.send({"ok": True})
+        if self.path in ("/share", "/hide", "/accept", "/patch", "/rollback") and running(): return self.send({"msg": "코딩이 끝난 뒤에 눌러 주세요."})
+        if self.path == "/share": return self.send({"msg": set_share(str(d["dir"])) if "dir" in d else sync()})
+        if self.path == "/patch": JOB.pop("net_ok", None); return self.send({"msg": "새 판을 받았습니다. svr을 껐다 켜면 바뀝니다." if patch() else "새 판이 없습니다."})
+        if self.path == "/rollback": return self.send({"msg": rollback()})
+        if self.path == "/hide":
+            c = load(CONF, {}); h = set(c.get("hide", [])); (h.add if d.get("on") is True else h.discard)(str(d.get("k"))); setconf(hide=sorted(h))
+            return self.send({"msg": sync() if c.get("share") else ""})
+        if self.path == "/accept": return self.send({"msg": accept(str(n), d.get("ok") is True)})
+        if self.path == "/undo" and n in tasks: return self.send({"msg": undo_one(n), "v": len(versions(n))})
+        if self.path == "/use" and n in tasks and current(n):
+            ex = tasks[n][1][0][0]
+            try: args = [convert(str(v), e) for v, e in zip(d["args"], ex, strict=True)]
+            except Exception: return self.send({"msg": "입력을 읽지 못했습니다. 처음에 적혀 있던 꼴처럼 적어 주세요."})
+            r = execute(current(n), n, [args])[0]; x = r.get("ok")
+            return self.send({"msg": "계산하지 못했습니다: " + r["err"] if "err" in r else x if isinstance(x, str) and x else json.dumps(x, ensure_ascii=False)})
+        if self.path == "/chat":
+            self.send_response(200); self.send_header("Content-Type", "text/plain; charset=utf-8"); self.end_headers()
+            try:
+                if running(): raise Halt("코딩이 끝난 뒤에 물어봐 주세요.")
+                for x in talk([m for m in d.get("messages", []) if m.get("role") in ("user", "assistant")]): self.wfile.write(x.encode()); self.wfile.flush()
+            except Halt as e: self.wfile.write(str(e).encode())
+            except (BrokenPipeError, ConnectionResetError): pass
+            except Exception as e: self.wfile.write(f"\n답을 받지 못했습니다: {type(e).__name__}".encode())
+            return
+        self.send({}, code=404)
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"  # 윈도우에서 켜 두면 svr이 두 개 겹쳐 뜬다
+def web():
+    load_tasks(); url = f"http://127.0.0.1:{PORT}"
+    try: srv = Server(("127.0.0.1", PORT), Web)
+    except OSError: raise Halt(f"이미 켜져 있는 것 같습니다. 브라우저에서 {url} 을 열어 보세요.")
+    if patch():
+        srv.server_close()
+        if restart(): return
+        srv = Server(("127.0.0.1", PORT), Web)
+    take_packs(); threading.Thread(target=watcher, daemon=True).start(); threading.Thread(target=syncer, daemon=True).start()
+    if load(CONF, {}).get("share"): threading.Thread(target=sync, daemon=True).start()
+    print(f"버튼 화면: {url}\n이 창은 켜 두세요. 끝내려면 Ctrl+C")
+    if shutil.which("termux-open-url"): subprocess.Popen(["termux-open-url", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else: threading.Timer(1, webbrowser.open, [url]).start()
+    try: srv.serve_forever()
+    except KeyboardInterrupt: STOP.set(); print("\n껐습니다.")
+
+def main():
+    for s in (sys.stdout, sys.stderr): s.reconfigure(encoding="utf-8", errors="replace")
+    if len(sys.argv) > 1:
+        if sys.argv[1] == "run": return run(float(sys.argv[2]) if len(sys.argv) > 2 else 20)
+        if sys.argv[1] == "report": return report()
+        if sys.argv[1] == "share": m = set_share(" ".join(sys.argv[2:])) if len(sys.argv) > 2 else sync(); return None if m.startswith("다른 PC") else print(m)
+        if sys.argv[1] == "selftest": return selftest()
+        if sys.argv[1] == "patch": return None if patch() else print("새 판이 없습니다.")
+        if sys.argv[1] == "rollback": return print(rollback())
+        if sys.argv[1] == "unshare": return print(set_share(""))
+        if sys.argv[1] == "exam": load_tasks(); return score(sys.argv[2] if len(sys.argv) > 2 else brain(), "직접 시험")
+        if sys.argv[1] == "web": return web()
+        return print("쓰는 법: python svr.py [web | run 분 | report | exam 모델 | share 폴더 | unshare | patch | rollback]")
+    while True:
+        print("\n== svr ==\n 1. 스스로 코딩하기(20분)\n 2. 할 일 추가\n 3. 만든 도구 쓰기\n 4. 성적 보기\n 5. 이전 판으로 되돌리기\n 6. AI와 대화\n 7. 버튼 화면 열기\n 0. 끝")
+        try: c = input("번호: ").strip()
+        except (EOFError, KeyboardInterrupt): return
+        if c == "0": return
+        f = {"1": run, "2": add, "3": use, "4": report, "5": undo, "6": chat, "7": web}.get(c)
+        try: f and f()
+        except Halt as e: print(e)
+if __name__ == "__main__":
+    try: main()
+    except Halt as e: sys.exit(str(e))

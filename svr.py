@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """svr - 스스로 코딩하고 시험에 통과한 것만 남기는 오프라인 AI.
 갤럭시(Termux)·윈도우·맥 공용. 파이썬 기본 기능만 쓴다.
-AI 두뇌는 Ollama 같은 로컬 서버를 쓴다(SVR_URL, SVR_MODEL로 바꿀 수 있음)."""
+AI 두뇌는 svr 폴더에 넣어 둔 내장 엔진(llama.cpp)이나 Ollama 같은 로컬 서버를 쓴다(SVR_URL, SVR_MODEL로 바꿀 수 있음)."""
 import webbrowser, select, socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ast, base64, functools, hashlib, json, math, os, random, re, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from pathlib import Path
 
 HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
-URL = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
+URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 8  # 패치를 낼 때마다 1씩 올린다
+VERSION = 9  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -412,8 +412,11 @@ def log(**k):
 def logs(): return [json.loads(x) for x in LOG.read_text(encoding="utf-8").splitlines() if x.strip()] if LOG.exists() else []
 
 # ---------- AI 두뇌 ----------
+def head():
+    """묻는 글에 붙일 머리말. 내장 엔진에는 켤 때 만든 열쇠를 함께 보낸다."""
+    return {"Content-Type": "application/json", **({"Authorization": "Bearer " + ENG["key"]} if ENG.get("url") == URL else {})}
 def api(path, body=None, timeout=900):
-    rq = urllib.request.Request(URL + path, json.dumps(body).encode() if body else None, {"Content-Type": "application/json"})
+    rq = urllib.request.Request(URL + path, json.dumps(body).encode() if body else None, head())
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=timeout) as r: return json.load(r)
 def models():
     """켜져 있으면 모델 목록, 꺼져 있으면 None. 바빠서 늦는 것은 꺼진 것으로 보지 않고 기다린다."""
@@ -429,11 +432,90 @@ def ollama():
     """윈도우는 설치 직후 PATH에 없을 수 있어 설치 폴더도 찾아본다."""
     p = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
     return shutil.which("ollama") or (str(p) if os.name == "nt" and p.exists() else None)
+# 내장 엔진(llama.cpp의 llama-server): svr 폴더의 engine에 들어 있으면 Ollama 대신 쓴다. 이 PC 안에서만 열고 켤 때마다 새 열쇠를 건다
+ENGINE, GGUF, ENGSTATE, ENG, ENGLOCK = HOME / "engine", HOME / "models", HOME / "engine.json", {}, threading.RLock()
+ENGARGS = ["-c", "8192", "-np", "1", "--sleep-idle-seconds", "300", "--cache-ram", "0", "--offline", "--no-webui"]  # 읽는 폭 8192, 한 번에 하나씩, 5분 안 쓰면 메모리에서 내림, 지난 질문을 메모리에 쌓아 두지 않음, 인터넷과 자체 화면은 끔
+def engine_exe():
+    p = ENGINE / ("llama-server.exe" if os.name == "nt" else "llama-server"); return [str(p)] if p.is_file() else None
+def blob(model):
+    """Ollama가 받아 둔 모델 파일(GGUF)을 다시 받지 않고 찾는다."""
+    if not model: return None
+    root = Path(os.environ.get("OLLAMA_MODELS") or Path.home() / ".ollama" / "models"); name, _, tag = str(model).partition(":"); ps = [x for x in name.split("/") if x not in ("", ".", "..")]
+    ps = (["registry.ollama.ai", "library"] if len(ps) == 1 else ["registry.ollama.ai"] if len(ps) == 2 else []) + ps
+    try:
+        m = json.loads(root.joinpath("manifests", *ps, tag or "latest").read_text(encoding="utf-8"))
+        d = next(l["digest"] for l in m["layers"] if l["mediaType"] == "application/vnd.ollama.image.model")
+        f = root / "blobs" / d.replace(":", "-"); return f if re.fullmatch(r"sha256:[0-9a-f]{64}", d) and f.is_file() else None
+    except (OSError, ValueError, KeyError, TypeError, StopIteration): return None
+def gguf(c=None):
+    """내장 엔진에 물릴 모델 파일과 부를 이름. 설정 gguf, svr 폴더의 models, Ollama가 받아 둔 파일 순으로 찾는다. 없으면 None."""
+    c = load(CONF, {}) if c is None else c; p = c.get("gguf"); m = os.environ.get("SVR_MODEL") or c.get("model")
+    if p and Path(p).is_file(): return Path(p), c.get("gguf_name") or Path(p).stem
+    fs = sorted(GGUF.glob("*.gguf")) if GGUF.is_dir() else []
+    if fs: return fs[0], fs[0].stem
+    b = blob(m); return (b, m) if b else None
+def adopt():
+    """Ollama가 받아 둔 모델 파일을 svr 폴더의 models로 복사하고 그것을 쓰게 한다. 그 뒤에는 Ollama를 지워도 된다. 이름은 그대로 둔다."""
+    c = load(CONF, {}); m = os.environ.get("SVR_MODEL") or c.get("model"); b = blob(m)
+    if not b: return "Ollama가 받아 둔 모델 파일을 찾지 못했습니다."
+    GGUF.mkdir(exist_ok=True); d = GGUF / (re.sub(r"[^\w.-]+", "_", str(m).split("/", 1)[-1]) + ".gguf")
+    if not d.exists() or d.stat().st_size != b.stat().st_size: t = d.with_suffix(".part"); shutil.copyfile(b, t); t.replace(d)
+    setconf(gguf=str(d), gguf_name=m); return f"모델 파일을 svr 폴더로 가져왔습니다: {d.name} ({d.stat().st_size / 1e9:.1f}GB)"
+def engine_on():
+    """내장 엔진과 모델 파일이 있고, 다른 서버를 따로 정하지 않았으면 내장 엔진을 쓴다. 설정 engine을 false로 두면 쓰지 않는다."""
+    return "SVR_URL" not in os.environ and load(CONF, {}).get("engine", True) is not False and bool(engine_exe()) and bool(gguf())
+def engine_ok(s, key=None):
+    """적어 둔 주소의 엔진이 이 열쇠로 답하는가."""
+    try:
+        rq = urllib.request.Request(s["url"][:-3] + "/props", headers={"Authorization": "Bearer " + (key or s["key"])})
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=20) as r: return r.status == 200
+    except (OSError, KeyError, ValueError, TypeError): return False
+def engine_mine(s):
+    """내가 켠 엔진인가: 내 열쇠로는 답하고 틀린 열쇠로는 답하지 않아야 한다. 그 자리에 다른 프로그램이 떠 있으면 건드리지 않는다."""
+    return bool(s.get("key")) and engine_ok(s) and not engine_ok(s, "x" + s["key"][1:])
+def engine_down(s=None):
+    """켜 둔 내장 엔진을 꺼서 메모리를 비우고, 끈 수를 돌려준다. 내가 켠 것(손잡이가 있거나 내 열쇠로 답하는 것)만 끈다."""
+    global URL
+    with ENGLOCK:
+        s = load(ENGSTATE, {}) if s is None else s; p = ENG.get("p") if ENG.get("pid") == s.get("pid") else None; n = 0
+        try:
+            if p is not None:
+                if p.poll() is None: p.kill(); p.wait(15); n = 1
+            elif s.get("pid") and engine_mine(s): os.kill(int(s["pid"]), 15); n = 1
+        except (OSError, ValueError, subprocess.SubprocessError): pass
+        if ENGSTATE.exists(): store(ENGSTATE, {})
+        if ENG.get("url") == URL: URL = URL0
+        ENG.clear(); return n
+def engine_up():
+    """내장 엔진이 켜져 있게 하고 주소와 열쇠를 맞춘다. 모델 파일이나 쓸 코어 수가 달라졌으면 껐다 켠다."""
+    global URL
+    with ENGLOCK:
+        (f, name), t, s = gguf(), cores(), load(ENGSTATE, {})
+        if s.get("file") == str(f) and s.get("t") == t and engine_mine(s):
+            if ENG.get("pid") != s.get("pid"): ENG.clear(); ENG.update(s)
+            URL = s["url"]; return
+        engine_down(s); say("AI 두뇌를 켜는 중입니다...")
+        with socket.socket() as k: k.bind(("127.0.0.1", 0)); port = k.getsockname()[1]
+        key = hashlib.sha256(os.urandom(32)).hexdigest()[:40]
+        cmd = engine_exe() + ["-m", str(f), "--alias", str(name), "--host", "127.0.0.1", "--port", str(port), "--api-key", key] + ENGARGS + (["-t", str(t)] if t else [])
+        try:
+            with (HOME / "engine.log").open("wb") as lg: p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=lg, stderr=subprocess.STDOUT, cwd=str(ENGINE if ENGINE.is_dir() else HOME), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError as e: raise Halt(f"AI 두뇌(내장 엔진)를 켜지 못했습니다: {type(e).__name__}")
+        s = {"pid": p.pid, "url": f"http://127.0.0.1:{port}/v1", "key": key, "file": str(f), "t": t}; store(ENGSTATE, s); ENG.update(s, p=p)
+        for _ in range(240):  # 모델을 메모리에 올리는 동안 기다린다
+            if p.poll() is not None: break
+            if engine_ok(s): URL = s["url"]; return
+            time.sleep(1)
+        code = p.poll(); engine_down(s)  # 0xC0000135: 윈도우에 Visual C++ 실행 도구(DLL)가 없을 때
+        raise Halt("AI 두뇌(내장 엔진)에 필요한 윈도우 파일이 없어 켜지지 않습니다. install.cmd를 다시 실행해 주세요." if code in (3221225781, -1073741515) else "AI 두뇌(내장 엔진)가 켜지지 않습니다. svr 폴더의 engine.log를 확인해 주세요.")
 def brain(chat=False):
+    if engine_on(): engine_up()
+    elif ENG: engine_down()
     ids = models()
     if ids is None:
+        if ENG: raise Halt("AI 두뇌(내장 엔진)가 답하지 않습니다. svr을 완전히 껐다 켜 주세요.")
         exe = ollama()
-        if not exe: raise Halt("AI 두뇌(Ollama)를 찾지 못했습니다. 설치 안내를 먼저 따라 해 주세요.")
+        if not exe: raise Halt("AI 두뇌를 찾지 못했습니다. 설치 안내를 먼저 따라 해 주세요." if not engine_exe() else "AI 모델 파일을 찾지 못했습니다. svr 폴더의 models에 .gguf 파일을 넣어 주세요.")
         say("AI 두뇌를 켜는 중입니다..."); subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "OLLAMA_VULKAN": "0"}, start_new_session=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         for _ in range(30):
             time.sleep(1); ids = models()
@@ -1130,6 +1212,10 @@ def unload(base=None):
     """자동 연습을 시작하기 전에 Ollama에 올라 있는 두뇌를 내리고, 내린 수를 돌려준다.
     올라 있는 채로 빈 메모리를 재면 메모리가 작은 PC는 늘 모자라게 나와서 한 판이 끝날 때마다 쉬게 된다."""
     if base is None:
+        if ENG or engine_on():  # 내장 엔진은 꺼서 비우고, 연습을 시작할 때 다시 켠다
+            n = engine_down()
+            if n: time.sleep(3)
+            return n
         if not URL.endswith(":11434/v1"): return 0
         base = URL[:-3]
     op = urllib.request.build_opener(urllib.request.ProxyHandler({})); n = 0
@@ -1247,7 +1333,7 @@ def undo():
 def talk(messages):
     """답을 조각조각 내준다."""
     body = {"model": brain(chat=True), "stream": True, "reasoning_effort": "none", "max_tokens": 800, "temperature": .4, "messages": [{"role": "system", "content": "한국어로 짧고 분명하게 답한다. 모르면 모른다고 한다."}] + messages[-6:]}
-    rq = urllib.request.Request(URL + "/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    rq = urllib.request.Request(URL + "/chat/completions", json.dumps(body).encode(), head())
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=900) as r:
         for l in r:
             l = l.decode().strip()
@@ -1451,9 +1537,10 @@ def main():
         if sys.argv[1] == "patch": return None if patch() else print("새 판이 없습니다.")
         if sys.argv[1] == "rollback": return print(rollback())
         if sys.argv[1] == "unshare": return print(set_share(""))
+        if sys.argv[1] == "adopt": return print(adopt())
         if sys.argv[1] == "exam": load_tasks(); return score(sys.argv[2] if len(sys.argv) > 2 else brain(), "직접 시험")
         if sys.argv[1] == "web": return web()
-        return print("쓰는 법: python svr.py [web | run 분 | report | exam 모델 | share 폴더 | unshare | patch | rollback]")
+        return print("쓰는 법: python svr.py [web | run 분 | report | exam 모델 | share 폴더 | unshare | patch | rollback | adopt]")
     while True:
         print("\n== 스브르 ==\n 1. 스스로 코딩하기(20분)\n 2. 할 일 추가\n 3. 만든 것 쓰기\n 4. 성적 보기\n 5. 이전 판으로 되돌리기\n 6. AI와 대화\n 7. 버튼 화면 열기\n 0. 끝")
         try: c = input("번호: ").strip()

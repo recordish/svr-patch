@@ -5,7 +5,7 @@
 ## 설치 (윈도우 10·11, 64비트)
 
 1. [svr-windows.zip](https://github.com/recordish/svr-patch/raw/main/svr-windows.zip)을 받아 압축을 풉니다.
-2. `install.cmd`를 두 번 누릅니다. 약 3.2GB를 받고, C 드라이브에 15GB가 비어 있어야 합니다.
+2. `install.cmd`를 두 번 누릅니다. 약 1.1GB를 받고, C 드라이브에 4GB가 비어 있어야 합니다. Ollama 같은 다른 프로그램은 깔지 않습니다.
 3. 바탕화면의 svr을 두 번 누릅니다. 그다음부터는 인터넷 없이도 됩니다.
 
 자세한 내용은 압축 안의 `사용법.txt`에 있습니다.

@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 9  # 패치를 낼 때마다 1씩 올린다
+VERSION = 10  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -434,7 +434,7 @@ def ollama():
     return shutil.which("ollama") or (str(p) if os.name == "nt" and p.exists() else None)
 # 내장 엔진(llama.cpp의 llama-server): svr 폴더의 engine에 들어 있으면 Ollama 대신 쓴다. 이 PC 안에서만 열고 켤 때마다 새 열쇠를 건다
 ENGINE, GGUF, ENGSTATE, ENG, ENGLOCK = HOME / "engine", HOME / "models", HOME / "engine.json", {}, threading.RLock()
-ENGARGS = ["-c", "8192", "-np", "1", "--sleep-idle-seconds", "300", "--cache-ram", "0", "--offline", "--no-webui"]  # 읽는 폭 8192, 한 번에 하나씩, 5분 안 쓰면 메모리에서 내림, 지난 질문을 메모리에 쌓아 두지 않음, 인터넷과 자체 화면은 끔
+ENGARGS = ["-c", "8192", "-np", "1", "--sleep-idle-seconds", "300", "--cache-ram", "0", "--load-mode", "none", "--offline", "--no-webui"]  # 읽는 폭 8192, 한 번에 하나씩, 5분 안 쓰면 메모리에서 내림, 지난 질문을 쌓아 두지 않음, 모델을 메모리에 한 벌만 올림(파일 연결 방식은 두 벌이 되어 0.8GB를 더 씀), 인터넷과 자체 화면은 끔
 def engine_exe():
     p = ENGINE / ("llama-server.exe" if os.name == "nt" else "llama-server"); return [str(p)] if p.is_file() else None
 def blob(model):

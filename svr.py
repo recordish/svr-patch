@@ -4,14 +4,14 @@
 AI 두뇌는 svr 폴더에 넣어 둔 내장 엔진(llama.cpp)이나 Ollama 같은 로컬 서버를 쓴다(SVR_URL, SVR_MODEL로 바꿀 수 있음)."""
 import webbrowser, select, socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import ast, base64, functools, hashlib, json, math, os, random, re, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import ast, base64, codecs, datetime, functools, hashlib, json, math, operator, os, random, re, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from pathlib import Path
 
 HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 10  # 패치를 낼 때마다 1씩 올린다
+VERSION = 11  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -415,9 +415,18 @@ def logs(): return [json.loads(x) for x in LOG.read_text(encoding="utf-8").split
 def head():
     """묻는 글에 붙일 머리말. 내장 엔진에는 켤 때 만든 열쇠를 함께 보낸다."""
     return {"Content-Type": "application/json", **({"Authorization": "Bearer " + ENG["key"]} if ENG.get("url") == URL else {})}
+def revive(e):
+    """묻다가 끊겼는데 내가 켠 내장 엔진이 죽어 있으면 다시 켠다. 켰으면 True."""
+    r = getattr(e, "reason", e)
+    if not ENG or ENG.get("url") != URL or isinstance(e, urllib.error.HTTPError) or not isinstance(r, ConnectionError) or engine_ok(ENG): return False
+    say("AI 두뇌가 꺼져 있어 다시 켭니다."); engine_up(); return True
 def api(path, body=None, timeout=900):
-    rq = urllib.request.Request(URL + path, json.dumps(body).encode() if body else None, head())
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=timeout) as r: return json.load(r)
+    for again in (True, False):
+        rq = urllib.request.Request(URL + path, json.dumps(body).encode() if body else None, head())
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=timeout) as r: return json.load(r)
+        except (urllib.error.URLError, ConnectionError) as e:
+            if not (again and revive(e)): raise
 def models():
     """켜져 있으면 모델 목록, 꺼져 있으면 None. 바빠서 늦는 것은 꺼진 것으로 보지 않고 기다린다."""
     for _ in range(10):
@@ -1330,22 +1339,127 @@ def undo():
     n = choose([n for n in load_tasks() if len(versions(n)) > 1]); print(undo_one(n) if n else "되돌릴 도구가 없습니다.")
 
 # ---------- 대화 ----------
-def talk(messages):
-    """답을 조각조각 내준다."""
-    body = {"model": brain(chat=True), "stream": True, "reasoning_effort": "none", "max_tokens": 800, "temperature": .4, "messages": [{"role": "system", "content": "한국어로 짧고 분명하게 답한다. 모르면 모른다고 한다."}] + messages[-6:]}
+# 대화 도구: 읽고 셈하기만 한다. 파일을 고치거나 프로그램을 돌리거나 인터넷에 나가지 않는다.
+OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow, ast.USub: operator.neg, ast.UAdd: operator.pos}
+FNS, DAYS = {"round": round, "abs": abs, "min": min, "max": max, "sqrt": math.sqrt}, "월화수목금토일"
+TOOLSET = {"tool_rounds": 3, "doc_parts": 3, "doc_chars": 600}  # 한 답에 도구를 쓰는 횟수, 자료에서 가져오는 토막 수, 토막 길이(글자). 설정 파일의 같은 이름 칸이 있으면 그 값을 쓴다
+def knob(k, c=None): v = (load(CONF, {}) if c is None else c).get(k); return v if type(v) is int and v > 0 else TOOLSET[k]
+def calc(expression):
+    """식을 파이썬으로 돌리지 않고, 숫자와 사칙연산·괄호·몇 가지 함수만 직접 읽어 셈한다."""
+    s = re.sub(r"(?<=[\d)\s])[xX×](?=[\s\d(])", "*", str(expression)).replace("×", "*").replace("÷", "/").replace("^", "**").replace("−", "-")
+    s = re.sub(r"(?<=\d),(?=\d{3})", "", s); s = re.sub(r"(\d+(?:\.\d+)?)\s*%(?!\s*[\d(])", r"(\1/100)", s); s = re.sub(r"[원개명\s=?]", "", s)
+    def ev(n):
+        if isinstance(n, ast.Constant) and type(n.value) in (int, float): return n.value
+        if isinstance(n, ast.BinOp) and type(n.op) in OPS:
+            a, b = ev(n.left), ev(n.right)
+            if isinstance(n.op, ast.Pow) and (abs(b) > 300 or abs(a) > 1e6): raise ValueError
+            return OPS[type(n.op)](a, b)
+        if isinstance(n, ast.UnaryOp) and type(n.op) in OPS: return OPS[type(n.op)](ev(n.operand))
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in FNS and not n.keywords: return FNS[n.func.id](*[ev(a) for a in n.args])
+        raise ValueError
+    try:
+        v = ev(ast.parse(s, mode="eval").body)
+        if isinstance(v, float): v = round(v, 10); v = int(v) if v == int(v) else v
+        return f"{v:,}"
+    except ZeroDivisionError: return "0으로 나눌 수 없음"
+    except Exception: return f"식을 읽지 못함. 숫자와 + - * / ( ) 만 써서 다시 적을 것: {expression}"
+def day(s):
+    s = str(s).strip(); near = {"오늘": 0, "today": 0, "": 0, "내일": 1, "tomorrow": 1, "모레": 2, "어제": -1, "yesterday": -1}
+    if s.lower() in near: return datetime.date.today() + datetime.timedelta(days=near[s.lower()])
+    m = re.search(r"(\d{4})\D+(\d{1,2})\D+(\d{1,2})", s)
+    if not m: raise ValueError(f"날짜를 읽지 못함. 2027-01-08 꼴로 적을 것: {s}")
+    return datetime.date(int(m[1]), int(m[2]), int(m[3]))
+def show(d): return f"{d.isoformat()} {DAYS[d.weekday()]}요일"
+def date_info(date="오늘"): return show(day(date))
+def date_add(date="오늘", days=0): return show(day(date) + datetime.timedelta(days=int(days or 0)))
+def days_between(start="오늘", end="오늘"): a, b = day(start), day(end); return f"{show(a)}부터 {show(b)}까지 {(b - a).days}일"
+def docs(c=None):
+    """자료 폴더. 설정의 docs가 없으면 svr 폴더의 '자료'."""
+    p = (load(CONF, {}) if c is None else c).get("docs"); return Path(p) if isinstance(p, str) and p else HOME / "자료"
+def doc_files(root):
+    try: root = root.resolve(); return [f for f in sorted(root.rglob("*")) if f.suffix.lower() in (".txt", ".md") and f.is_file() and root in f.resolve().parents]
+    except OSError: return []
+def grams(s):
+    """찾을 낱말 조각: 한글 낱말은 두 글자씩, 영문·숫자 낱말은 통째로."""
+    out = set()
+    for w in re.findall(r"[0-9a-z]+|[가-힣]+", str(s).lower()): out |= {w} if w[0] < "가" else {w[i:i + 2] for i in range(len(w) - 1)} or {w}
+    return out
+def pieces(f, size):
+    """글을 빈 줄에서 끊어 size자 안팎의 토막으로 내준다. 큰 파일도 통째로 메모리에 올리지 않는다."""
+    with f.open("rb") as b:
+        try: codecs.getincrementaldecoder("utf-8")().decode(b.read(65536)); enc = "utf-8-sig"
+        except UnicodeDecodeError: enc = "cp949"
+    buf = ""
+    with f.open(encoding=enc, errors="replace") as r:
+        for line in r:
+            line = line.strip()
+            if line: buf += ("\n" if buf else "") + line
+            while len(buf) > size: yield buf[:size]; buf = buf[size:]
+            if not line and len(buf) >= size // 3: yield buf; buf = ""
+    if buf: yield buf
+def search_docs(query, c=None):
+    """자료 폴더의 글(.txt, .md)에서 물음과 낱말이 가장 많이 겹치는 토막을 찾아 준다."""
+    c = load(CONF, {}) if c is None else c; q, top, size, best = grams(query), knob("doc_parts", c), knob("doc_chars", c), []
+    for f in doc_files(docs(c)):
+        try:
+            for p in pieces(f, size):
+                x = (f.stem + " " + p).lower(); flat = re.sub(r"\s+", "", x); words = set(re.findall(r"[0-9a-z]+", x)); n = sum((g in words) if g[0] < "가" else (g in flat) for g in q)
+                if n and (len(best) < top or n > best[-1][0]): best.append((n, f.name, p)); best.sort(key=lambda o: -o[0]); del best[top:]
+        except OSError: continue
+    return "\n".join(f"[{n}] {p}" for _, n, p in best) or ("자료에 없음" if q else "찾을 낱말이 없음")
+def fn(name, about, **args): return {"type": "function", "function": {"name": name, "description": about, "parameters": {"type": "object", "properties": {k: {"type": "integer" if k == "days" else "string", "description": v} for k, v in args.items()}, "required": list(args)}}}
+TOOLS = {"calc": (calc, "계산기", fn("calc", "숫자 계산을 정확히 한다. 덧셈, 뺄셈, 곱셈, 나눗셈, 퍼센트. 암산하지 말고 꼭 이것을 쓴다.", expression="계산식. 예: 23000*20+58000*4")),
+    "date_info": (date_info, "달력", fn("date_info", "어떤 날짜가 무슨 요일인지 알려 준다.", date="날짜. 예: 2027-01-08 또는 오늘")),
+    "date_add": (date_add, "달력", fn("date_add", '어떤 날짜에서 며칠 뒤(또는 며칠 전)가 몇 월 며칠 무슨 요일인지 알려 준다. "100일 뒤", "3주 전" 같은 물음에 쓴다.', date="기준 날짜. 예: 오늘 또는 2027-01-08", days="더할 날 수. 뒤면 양수, 전이면 음수. 예: 100")),
+    "days_between": (days_between, "달력", fn("days_between", "두 날짜 사이가 며칠인지 센다.", start="시작 날짜. 예: 오늘", end="끝 날짜. 예: 2027-01-08")),
+    "search_docs": (search_docs, "자료 찾기", fn("search_docs", "사용자의 자료 폴더에서 관련 글을 찾아 준다. 사실, 규정, 일정, 사람, 지식을 물으면 지어내지 말고 꼭 이것으로 찾는다.", query="찾을 낱말들. 예: 환불 규정"))}
+SEEN = r"(?m)^\[(?:" + "|".join(dict.fromkeys(t[1] for t in TOOLS.values())) + r")\][^\n]*\n?"
+def use_tool(name, args, c=None):
+    """두뇌가 부른 도구를 돌려 (두뇌에게 줄 결과, 화면에 보일 한 줄)을 돌려준다."""
+    if name not in TOOLS: return "없는 도구", ""
+    f, label, _ = TOOLS[name]
+    try: a = json.loads(args or "{}"); out = f(**a, **({"c": c} if name == "search_docs" else {}))
+    except ValueError as e: a, out = {}, str(e) if str(e).startswith("날짜") else "도구에 준 값을 읽지 못함"
+    except Exception as e: a, out = {}, f"도구를 쓰지 못함: {type(e).__name__}"
+    seen = f"{a.get('expression')} = {out}" if name == "calc" and "expression" in a else ", ".join(dict.fromkeys(re.findall(r"^\[([^\]]+)\]", out, re.M))) or out if name == "search_docs" else out
+    return out, f"[{label}] {seen}\n"
+def stream(body):
     rq = urllib.request.Request(URL + "/chat/completions", json.dumps(body).encode(), head())
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=900) as r:
         for l in r:
             l = l.decode().strip()
-            if l.startswith("data: {"):
-                c = json.loads(l[6:]).get("choices") or [{}]; x = c[0].get("delta", {}).get("content")
-                if x: yield x
+            if l.startswith("data: {"): yield (json.loads(l[6:]).get("choices") or [{}])[0].get("delta") or {}
+def talk(messages):
+    """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다."""
+    model, c, n = brain(chat=True), load(CONF, {}), 0; tools = [t[2] for t in TOOLS.values()]
+    past = [{**m, "content": re.sub(SEEN, "", str(m.get("content") or ""))} if m.get("role") == "assistant" else m for m in messages[-6:]]  # 화면에 보인 '쓴 도구' 줄은 빼고 넘긴다. 두면 두뇌가 도구를 쓰지 않고 그 줄을 흉내 낸다
+    ms = [{"role": "system", "content": f"한국어로 짧고 분명하게 답한다. 모르면 모른다고 한다. 오늘은 {show(datetime.date.today())}이다. 계산, 날짜, 자료에 있는 사실은 도구로 확인하고 도구 결과를 그대로 믿는다. 자료에 없으면 모른다고 한다. 인사나 설명처럼 도구가 필요 없는 말에는 바로 답한다."}] + past
+    while True:
+        body = {"model": model, "stream": True, "reasoning_effort": "none", "max_tokens": 800, "temperature": .1, "top_k": 50, "repeat_penalty": 1.1, "messages": ms}
+        if tools and n < knob("tool_rounds", c): body["tools"] = tools
+        calls, text = {}, ""
+        try:
+            for d in stream(body):
+                for t in d.get("tool_calls") or []:
+                    k = calls.setdefault(t.get("index", 0), {"id": "", "name": "", "args": ""}); f = t.get("function") or {}
+                    k["id"], k["name"] = t.get("id") or k["id"], f.get("name") or k["name"]; k["args"] += f.get("arguments") or ""
+                x = d.get("content")
+                if x and "</think>" in x: x = "\x00" + x.split("</think>")[-1].lstrip()  # 생각을 껐는데도 새어 나온 생각은 지우라고 화면에 알린다
+                if x: text += x; yield x
+        except urllib.error.HTTPError as e:  # 도구를 모르는 두뇌(Ollama의 일부 모델)면 도구 없이 답한다
+            if e.code != 400 or "tools" not in body or n: raise
+            tools = []; continue
+        if not calls: return
+        n += 1; tc = [{"id": k["id"] or f"c{n}_{i}", "type": "function", "function": {"name": k["name"], "arguments": k["args"] or "{}"}} for i, k in sorted(calls.items())]
+        ms.append({"role": "assistant", "content": text.split("\x00")[-1], "tool_calls": tc})
+        if text and not text.endswith("\n"): yield "\n"
+        for t in tc: out, seen = use_tool(t["function"]["name"], t["function"]["arguments"], c); ms.append({"role": "tool", "tool_call_id": t["id"], "content": out}); yield seen
 def chat():
     ms = []; print("그냥 엔터를 누르면 끝납니다.")
     while q := input("나: ").strip():
         ms.append({"role": "user", "content": q}); s = ""; print("svr: ", end="", flush=True)
-        for x in talk(ms): s += x; print(x, end="", flush=True)
-        print(); ms.append({"role": "assistant", "content": s})
+        for x in talk(ms): s += x; print(x.replace("\x00", "\n"), end="", flush=True)
+        print(); ms.append({"role": "assistant", "content": s.split("\x00")[-1]})
 
 # ---------- 버튼 화면: 이 기기 안에서만 열린다 ----------
 PORT, JOB = int(os.environ.get("SVR_PORT", 8765)), {"t": None}
@@ -1403,7 +1517,7 @@ $('undo').onclick=async()=>{const r=await(await post('/undo',{name:cur.name})).j
 $('start').onclick=async()=>{$('start').disabled=true;await post('/run');load()};$('stop').onclick=async()=>{$('stop').disabled=true;await post('/stop')};
 $('af').onsubmit=async e=>{e.preventDefault();const r=await(await post('/add',{title:$('at').value,desc:$('ad').value,lines:$('ae').value})).json();$('am').textContent=r.msg;if(r.ok){e.target.reset();load()}};
 $('cf').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q||busy)return;busy=true;$('send').disabled=true;$('q').value='';talk.push({role:'user',content:q});const a=el('p','생각 중…','m');$('msgs').append(el('p',q,'m me'),a);let s='';
- try{const r=await post('/chat',{messages:talk.slice(-6)}),rd=r.body.getReader(),dc=new TextDecoder();for(;;){const{done,value}=await rd.read();if(done)break;s+=dc.decode(value,{stream:true});a.textContent=s}}catch(x){s=s||'답을 받지 못했습니다.';a.textContent=s}
+ try{const r=await post('/chat',{messages:talk.slice(-6)}),rd=r.body.getReader(),dc=new TextDecoder();for(;;){const{done,value}=await rd.read();if(done)break;s+=dc.decode(value,{stream:true});const k=s.lastIndexOf(String.fromCharCode(0));if(k>=0)s=s.slice(k+1);a.textContent=s}}catch(x){s=s||'답을 받지 못했습니다.';a.textContent=s}
  talk.push({role:'assistant',content:s});busy=false;load();const w=el('button','못 풀었어요');w.onclick=async()=>{await post('/miss',{q});w.textContent='적어 뒀습니다';w.disabled=true};$('msgs').append(w)};
 let fr=null,fid=0;addEventListener('message',e=>{if(fr&&e.source===fr.contentWindow&&e.data&&e.data.svr){post('/graded',{id:fid,m:e.data.svr});fr.remove();fr=null}});
 (async()=>{for(;;){try{const j=await(await fetch('/job',{headers:{'X-Svr':'1'}})).json();if(j.id){if(fr)fr.remove();fid=j.id;fr=document.createElement('iframe');fr.setAttribute('sandbox','allow-scripts');fr.title='채점';fr.tabIndex=-1;fr.style.cssText='position:fixed;left:-2000px;top:0;width:800px;height:600px;border:0';fr.srcdoc=j.doc;document.body.append(fr)}}catch(e){await new Promise(f=>setTimeout(f,3000))}}})();

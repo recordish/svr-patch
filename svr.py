@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 6  # 패치를 낼 때마다 1씩 올린다
+VERSION = 7  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1086,6 +1086,20 @@ def safety(first=False):
         code, out = shell("-File", str(f), "-Save" if first else "-Compare", str(HOME / "check_base.json"))
     except (OSError, subprocess.SubprocessError) as e: return f"안전 검사를 하지 못함: {type(e).__name__}"
     return "" if code == 0 else " / ".join(x[2:] for x in out.splitlines() if x.startswith("- ")) or "안전 검사 실패"
+def unload(base=None):
+    """자동 연습을 시작하기 전에 Ollama에 올라 있는 두뇌를 내리고, 내린 수를 돌려준다.
+    올라 있는 채로 빈 메모리를 재면 메모리가 작은 PC는 늘 모자라게 나와서 한 판이 끝날 때마다 쉬게 된다."""
+    if base is None:
+        if not URL.endswith(":11434/v1"): return 0
+        base = URL[:-3]
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({})); n = 0
+    try:
+        with op.open(base + "/api/ps", timeout=10) as f: ms = json.load(f).get("models") or []
+        for m in ms:
+            with op.open(urllib.request.Request(base + "/api/generate", json.dumps({"model": m["name"], "keep_alive": 0}).encode(), {"Content-Type": "application/json"}), timeout=30): n += 1
+        if n: time.sleep(3)
+    except Exception: pass
+    return n
 def guardian(stop):
     """자동 연습 동안 30초마다 검사한다. 이상하면 멈추고 자동 연습도 끈다."""
     while not stop.wait(30):
@@ -1111,7 +1125,7 @@ def watcher():
         if auto and not running(): auto = False; halt.set(); JOB["gentle"] = False; setconf(busy=False, day=day, used=used + (time.time() - start) / 60); continue
         if auto and (i is None or i < BACK or not c.get("auto", False)) and not STOP.is_set(): STOP.set(); say("컴퓨터를 쓰셔서 연습을 멈춥니다."); continue
         if not auto and i is not None and i >= IDLE and c.get("auto", False) and (not daily(c) or used < daily(c)) and not running() and time.time() - tried > 300 and ready():
-            tried = time.time(); why = safety(True)
+            tried = time.time(); unload(); why = safety(True)
             if why: say(f"안전 검사에서 이상이 보여 자동 연습을 시작하지 않습니다: {why}"); continue
             setconf(busy=True); JOB["gentle"] = True
             halt = threading.Event(); threading.Thread(target=guardian, args=(halt,), daemon=True).start(); auto, start = True, time.time(); JOB["t"] = threading.Thread(target=work, daemon=True); JOB["t"].start()

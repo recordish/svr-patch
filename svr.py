@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 7  # 패치를 낼 때마다 1씩 올린다
+VERSION = 8  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -114,6 +114,31 @@ WEB = json.loads(r'''{
 "web_blackjack":["블랙잭 게임. 카드 더미는 바깥 변수 pile(카드 글자 목록, let pile=[])이다. #deal을 누르면 pile이 비어 있을 때만 52장을 섞어 넣고, 앞에서부터 나, 딜러, 나, 딜러 순서로 두 장씩 나눠 준다. #player에는 '카드 카드 (점수)' 꼴로 내 카드와 점수를, #dealer에는 게임 중에는 '첫카드 ?', 끝나면 '카드 카드 (점수)'를 보여 준다. #hit를 누르면 나만 한 장 더 받고 21을 넘으면 바로 끝난다. #stand를 누르면 딜러가 17 이상이 될 때까지 받고 끝난다. 끝나면 #msg에 '승','패','무' 가운데 하나가 나오고, 새 게임 전까지 #hit와 #stand는 아무 일도 하지 않는다. 게임 중에는 #msg가 비어 있다",[[[[["js","pile = [\"10\", \"9\", \"K\", \"8\", \"2\"]; 0"],["click","#deal"],["text","#player"],["text","#dealer"],["text","#msg"]]],[0,"10 K (20)","9 ?",""]],[[[["js","pile = [\"10\", \"9\", \"K\", \"8\", \"2\"]; 0"],["click","#deal"],["click","#stand"],["text","#dealer"],["text","#msg"]]],[0,"9 8 (17)","승"]],[[[["js","pile = [\"10\", \"9\", \"6\", \"8\", \"K\"]; 0"],["click","#deal"],["click","#hit"],["text","#player"],["text","#msg"]]],[0,"10 6 K (26)","패"]]],[[[[["js","pile = [\"5\", \"10\", \"6\", \"6\", \"9\", \"K\"]; 0"],["click","#deal"],["click","#hit"],["text","#player"],["click","#stand"],["text","#dealer"],["text","#msg"]]],[0,"5 6 9 (20)","10 6 K (26)","승"]],[[[["js","pile = [\"10\", \"10\", \"7\", \"9\", \"2\", \"3\"]; 0"],["click","#deal"],["click","#stand"],["text","#msg"],["click","#hit"],["text","#player"]]],[0,"패","10 7 (17)"]],[[[["js","pile = [\"A\", \"10\", \"5\", \"8\", \"K\", \"2\"]; 0"],["click","#deal"],["click","#hit"],["text","#player"],["click","#stand"],["text","#msg"]]],[0,"A 5 K (16)","패"]],[[[["click","#deal"],["js","pile.length"],["js","document.querySelector('#msg').textContent"]]],[48,""]],[[[["js","pile = [\"9\", \"10\", \"9\", \"8\", \"2\"]; 0"],["click","#deal"],["click","#stand"],["text","#msg"],["js","pile = [\"K\", \"9\", \"Q\", \"9\", \"3\"]; 0"],["click","#deal"],["text","#player"],["text","#msg"]]],[0,"무",0,"K Q (20)",""]],[[[["js","pile = [\"10\", \"5\", \"9\", \"6\", \"7\", \"K\", \"2\"]; 0"],["click","#deal"],["click","#stand"],["text","#dealer"],["text","#msg"]]],[0,"5 6 7 (18)","승"]],[[[["js","pile = [\"A\", \"10\", \"5\", \"8\", \"K\", \"Q\", \"2\"]; 0"],["click","#deal"],["click","#hit"],["click","#hit"],["text","#player"],["text","#msg"]]],[0,"A 5 K Q (26)","패"]]],["블랙잭"],"web"]
 }''')
 SEED.update(WEB)
+# 연습 문제집: 처음에는 풀려 있지 않은 파이썬 문제. 틀렸다가 고쳐 맞히면 요령이 되고, 요령은 실력 시험에서 점수가 떨어지지 않아야 켜진다.
+# 도구 화면에는 보이지 않는다. 실력 시험(EXAM) 문제와 겹치지 않게 둔다.
+BOOK = {
+ "wb_seconds": ["초를 받아 '시:분:초' 글자로 돌려준다. 분과 초는 두 자리로 맞춘다. 음수이면 '0:00:00'", [[[3661],"1:01:01"],[[59],"0:00:59"]], [[[0],"0:00:00"],[[-5],"0:00:00"],[[86400],"24:00:00"]], ["초를 시분초로"]],
+ "wb_discount": ["가격(원)과 할인율(%)을 받아 할인된 가격을 10원 단위로 내림한 정수로 돌려준다. 할인율이 100 이상이면 0", [[[12345,10],11110],[[1000,0],1000]], [[[999,50],490],[[5000,100],0],[[5000,150],0],[[15,0],10]], ["할인 가격"]],
+ "wb_initials": ["영어 이름(빈칸으로 나눈 낱말들)을 받아 낱말 첫 글자를 대문자로 이어 붙여 돌려준다. 빈 글이면 ''", [[["kim min su"],"KMS"],[[""],""]], [[["  ada   lovelace "],"AL"],[["x"],"X"]], ["머리글자"]],
+ "wb_median": ["숫자 목록의 가운데 값을 돌려준다. 개수가 짝수이면 가운데 두 값의 평균. 빈 목록이면 0", [[[[3,1,2]],2],[[[1,2,3,4]],2.5]], [[[[]],0],[[[5]],5],[[[4,1,3,2,10,7]],3.5]], ["가운데 값"]],
+ "wb_dupes": ["목록에서 두 번 이상 나온 값을 처음 나온 순서대로 한 번씩만 담아 돌려준다", [[[[1,2,1,3,2,1]],[1,2]],[[["a","b"]],[]]], [[[[]],[]],[[[3,3,3]],[3]],[[["b","a","a","b"]],["b","a"]]], ["겹친 값"]],
+ "wb_weekday": ["'YYYY-MM-DD' 날짜를 받아 요일을 '월','화','수','목','금','토','일' 가운데 하나로 돌려준다", [[["2026-01-01"],"목"],[["2024-02-29"],"목"]], [[["2000-01-01"],"토"],[["2026-12-23"],"수"]], ["요일"]],
+ "wb_vowels": ["영어 글에서 모음(a,e,i,o,u, 대소문자 모두)의 개수를 돌려준다", [[["Hello World"],3],[[""],0]], [[["AEIOU xyz"],5],[["rhythm"],0]], ["모음 세기"]],
+ "wb_evens": ["시작과 끝 정수를 받아 그 사이(양 끝 포함)의 짝수만 더해 돌려준다. 시작이 끝보다 크면 두 값을 바꿔서 계산한다", [[[1,10],30],[[4,4],4]], [[[10,1],30],[[3,3],0],[[-4,2],-4]], ["짝수 합"]],
+ "wb_pages": ["전체 개수와 한 쪽에 들어가는 개수를 받아 필요한 쪽 수를 돌려준다. 전체가 0 이하이면 0", [[[10,3],4],[[9,3],3]], [[[0,5],0],[[1,5],1],[[-3,2],0],[[100,7],15]], ["쪽 수"]],
+ "wb_longest": ["글에서 가장 긴 낱말(빈칸으로 나눔)을 돌려준다. 길이가 같으면 먼저 나온 것. 빈 글이면 ''", [[["나는 사과를 좋아한다"],"좋아한다"],[[""],""]], [[["ab cd ef"],"ab"],[["  one   three  "],"three"]], ["가장 긴 낱말"]],
+ "wb_vat": ["부가세가 들어간 금액(원)을 받아 [공급가, 부가세]를 정수로 돌려준다. 공급가는 금액을 1.1로 나눠 반올림한 값이고 부가세는 금액에서 공급가를 뺀 값", [[[11000],[10000,1000]],[[1000],[909,91]]], [[[0],[0,0]],[[5500],[5000,500]],[[999],[908,91]]], ["부가세 나누기"]],
+ "wb_flatten": ["목록 안에 목록이 한 겹 들어 있을 수 있다. 한 줄로 펴서 돌려준다. 목록이 아닌 값은 그대로 둔다", [[[[1,[2,3],4]],[1,2,3,4]],[[[]],[]]], [[[[[1],[2],[]]],[1,2]],[[["a",["b"],"c"]],["a","b","c"]]], ["목록 펴기"]],
+ "wb_mask": ["글에서 숫자만 세어 뒤 네 자리만 남기고 앞의 숫자는 모두 '*'로 바꾼다. 숫자가 아닌 글자는 그대로 둔다. 숫자가 네 개 이하이면 그대로 돌려준다", [[["010-1234-5678"],"***-****-5678"],[["1234"],"1234"]], [[["12-345"],"*2-345"],[[""],""],[["ab12345"],"ab*2345"]], ["번호 가리기"]],
+ "wb_grade": ["점수를 받아 90 이상 'A', 80 이상 'B', 70 이상 'C', 60 이상 'D', 그 밖은 'F'를 돌려준다. 0보다 작거나 100보다 크면 '?'", [[[95],"A"],[[60],"D"]], [[[101],"?"],[[-1],"?"],[[79.5],"C"],[[0],"F"],[[100],"A"]], ["학점"]],
+ "wb_common": ["두 목록에 모두 있는 값을 첫 목록의 순서대로, 겹치지 않게 돌려준다", [[[[1,2,2,3],[2,3,4]],[2,3]],[[[],[1]],[]]], [[[["b","a"],["a","b"]],["b","a"]],[[[1,1,1],[1]],[1]]], ["공통 값"]],
+ "wb_hm": ["분을 받아 'N시간 M분' 글로 돌려준다. 시간이 0이면 'M분'만, 분이 0이면 'N시간'만 쓴다. 0이면 '0분'", [[[90],"1시간 30분"],[[45],"45분"]], [[[120],"2시간"],[[0],"0분"],[[61],"1시간 1분"]], ["시간과 분"]],
+ "wb_caesar": ["영어 소문자 글과 밀 칸 수를 받아 각 글자를 알파벳에서 그만큼 뒤로 민 글을 돌려준다. z 다음은 a로 돌아간다. 소문자가 아닌 글자는 그대로 둔다", [[["abc",1],"bcd"],[["xyz",3],"abc"]], [[["a b!",26],"a b!"],[["hello",-1],"gdkkn"],[["",5],""]], ["글자 밀기"]],
+ "wb_second": ["숫자 목록에서 서로 다른 값 가운데 두 번째로 큰 값을 돌려준다. 서로 다른 값이 두 개보다 적으면 None", [[[[3,1,3,2]],2],[[[5,5]],None]], [[[[]],None],[[[1,2]],1],[[[-1,-5,-1]],-5]], ["두 번째로 큰 값"]],
+ "wb_chunks": ["목록과 크기를 받아 앞에서부터 그 크기만큼씩 나눈 목록들의 목록을 돌려준다. 마지막 묶음은 모자라도 된다. 크기가 1보다 작으면 빈 목록", [[[[1,2,3,4,5],2],[[1,2],[3,4],[5]]],[[[],3],[]]], [[[[1,2,3],0],[]],[[[1,2,3],5],[[1,2,3]]],[[["a","b"],1],[["a"],["b"]]]], ["묶음 나누기"]],
+ "wb_palin": ["글에서 글자와 숫자만 남기고 대소문자를 무시했을 때 앞뒤가 같으면 True, 아니면 False. 남는 글자가 없으면 True", [[["A man, a plan"],False],[["Was it a car or a cat I saw?"],True]], [[[""],True],[["ab"],False],[["12 21"],True]], ["앞뒤 같은 글"]],
+}
+SEED.update(BOOK)
 class Halt(Exception): """사용자에게 그대로 보여 줄 멈춤 안내"""
 STOP, LINES = threading.Event(), []
 def say(x="", end="\n"):
@@ -345,8 +370,8 @@ def load_tasks():
     raw = TASKS.read_bytes()
     if not LOCK.exists() or LOCK.read_text() != hashlib.sha256(raw).hexdigest():
         raise Halt(f"시험 문제 파일이 바뀌었습니다. 채점을 믿을 수 없어 멈춥니다.\n직접 고친 것이면 이 파일을 지우고 다시 켜세요: {TASKS}")
-    t = json.loads(raw); plain_ = any(k in t for k in SEED if k not in WEB)  # 기본 문제를 일부러 비워 둔 PC에는 다시 넣지 않는다
-    new = {k: v for k, v in SEED.items() if k not in t and (plain_ or k in WEB)}
+    t = json.loads(raw); plain_ = any(k in t for k in SEED if k not in WEB and k not in BOOK)  # 기본 문제를 일부러 비워 둔 PC에는 다시 넣지 않는다(연습 문제집은 어느 PC에나 넣는다)
+    new = {k: v for k, v in SEED.items() if k not in t and (plain_ or k in WEB or k in BOOK)}
     if new: t.update(new); save_tasks(t)
     for n in BASE:
         if t.get(n) == SEED[n] and not current(n): keep(n, BASE[n])
@@ -422,9 +447,13 @@ def rest():
     """연습 중에는 생각한 시간만큼 쉬어 CPU 열과 전력을 절반쯤으로 낮춘다."""
     t = JOB.get("last"); JOB["last"] = time.time()
     if JOB.get("gentle") and t: STOP.wait(min(60, max(5, time.time() - t))); JOB["last"] = time.time()
+def quiet(c=None):
+    """조용히 연습을 켰는가. 회사 PC 판에서 쓰던 설정 cpu(0과 1 사이)만 있으면 켠 것으로 본다."""
+    c = load(CONF, {}) if c is None else c; f = c.get("cpu")
+    return bool(c["quiet"]) if "quiet" in c else type(f) in (int, float) and 0 < f < 1
 def cores():
     """조용히 연습을 켜면 쓸 코어 수(진짜 코어의 절반), 끄면 0."""
-    if not load(CONF, {}).get("quiet"): return 0
+    if not quiet(): return 0
     if "cores" not in JOB:
         try: JOB["cores"] = int(subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_Processor | Measure-Object NumberOfCores -Sum).Sum"], capture_output=True, text=True, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip())
         except (OSError, ValueError, subprocess.TimeoutExpired): JOB["cores"] = (os.cpu_count() or 2) // 2
@@ -668,6 +697,15 @@ EXAM = {
  "ex_merge": ["[시작, 끝] 구간 목록을 받아 겹치거나 맞닿은 것을 합쳐 시작 순서로 돌려준다", [[[[[1,3],[2,5]]],[[1,5]]],[[[]],[]]], [[[[[6,8],[1,2],[2,4]]],[[1,4],[6,8]]],[[[[1,9],[2,3]]],[[1,9]]]]],
  "ex_digits": ["글에 있는 숫자 글자를 모두 더한 정수를 돌려준다. 숫자가 없으면 0", [[["a1b2"],3],[["없음"],0]], [[["99"],18],[["2026년 1월"],11]]],
  "ex_avg": ["숫자 목록에서 가장 큰 값과 가장 작은 값을 하나씩 뺀 평균을 소수 첫째 자리로 반올림한다. 숫자가 3개보다 적으면 0.0", [[[[1,2,9]],2.0],[[[5,5]],0.0]], [[[[10,20,30,40]],25.0],[[[1,1,2,2,9]],1.7]]],
+ # 8판에서 늘린 여덟 문제. 같은 두뇌도 잴 때마다 한두 문제씩 흔들려서, 문제가 여덟 개뿐이면 나아진 것과 흔들린 것을 가릴 수 없었다
+ "ex_age": ["'YYYY-MM-DD' 생일과 기준 날짜를 받아 만 나이를 정수로 돌려준다. 기준 날짜에 생일이 아직 지나지 않았으면 한 살 적다", [[["2000-05-10","2026-05-09"],25],[["2000-05-10","2026-05-10"],26]], [[["2024-02-29","2025-02-28"],0],[["1990-12-31","2026-01-01"],35]]],
+ "ex_camel": ["빈칸이나 밑줄(_)로 나뉜 영어 낱말들을 받아 첫 낱말은 소문자로, 나머지 낱말은 첫 글자만 대문자로 바꿔 붙인 글을 돌려준다", [[["hello world"],"helloWorld"],[["my_file name"],"myFileName"]], [[[""],""],[["ONE two"],"oneTwo"],[["  a__b "],"aB"]]],
+ "ex_bill": ["[이름, 가격, 개수] 목록을 받아 가격×개수의 합계를 정수로 돌려준다. 개수가 0 이하인 줄은 뺀다", [[[[["빵",1500,2],["물",800,1]]],3800],[[[]],0]], [[[[["a",100,-1],["b",50,3]]],150],[[[["x",999,0]]],0]]],
+ "ex_overlap": ["두 구간 [시작, 끝]이 겹치는 길이를 돌려준다. 겹치지 않으면 0", [[[[1,5],[3,8]],2],[[[1,2],[3,4]],0]], [[[[0,10],[2,3]],1],[[[5,6],[6,9]],0],[[[3,8],[1,5]],2]]],
+ "ex_rank": ["점수 목록을 받아 각 점수의 등수 목록을 돌려준다. 가장 높은 점수가 1등이고, 같은 점수는 같은 등수이며 그다음 등수는 건너뛴다", [[[[90,80,90,70]],[1,3,1,4]],[[[]],[]]], [[[[50]],[1]],[[[1,2,3]],[3,2,1]],[[[5,5,5]],[1,1,1]]]],
+ "ex_ampm": ["'시:분'(24시간)을 받아 '오전 H:MM' 또는 '오후 H:MM'으로 돌려준다. 0시는 오전 12시, 12시는 오후 12시로 쓴다", [[["09:05"],"오전 9:05"],[["13:30"],"오후 1:30"]], [[["00:00"],"오전 12:00"],[["12:00"],"오후 12:00"],[["23:59"],"오후 11:59"]]],
+ "ex_squeeze": ["글에서 이어진 빈칸을 하나로 줄이고 앞뒤 빈칸을 없앤 글을 돌려준다", [[["  a   b  "],"a b"],[[""],""]], [[["x"],"x"],[["a b  c   d"],"a b c d"],[["   "],""]]],
+ "ex_steps": ["숫자 목록에서 바로 앞의 값보다 커진 횟수를 돌려준다. 값이 하나 이하이면 0", [[[[1,2,2,3]],2],[[[5]],0]], [[[[]],0],[[[3,2,1]],0],[[[1,5,2,6,3,7]],3]]],
 }
 # 스스로 고치면 위험한 주제. 연습 문제로 만들지 않는다.
 DANGER = re.compile("약|복용|의료|응급|치료|환자|혈압|혈당|체온|대피|독|감전|방사|소독|식중독|수혈|임신|아기|의사|병")
@@ -699,7 +737,7 @@ def try_lessons(model):
     """새 요령을 켜고 시험을 봐서, 점수가 떨어지면 도로 끈다."""
     ls = load(LESSONS, []); new = [x for x in ls if not x["tested"]][:5]
     if not new: return
-    old = next((s["good"] for s in reversed(load(SCORES, [])) if s["model"] == model), None)
+    old = next((s["good"] for s in reversed(load(SCORES, [])) if s["model"] == model and s.get("total") == len(EXAM)), None)  # 문제 수가 다르던 때의 점수와는 견주지 않는다
     if old is None: old = score(model, "처음 실력")
     if old is None: return
     for x in new: x["on"] = True
@@ -732,7 +770,9 @@ def check_problem(s, known):
     """(문제, 틀린 점). 틀린 점은 다시 낼 때 그대로 알려 준다."""
     try: d = json.loads(s[s.index("{"):s.rindex("}") + 1]); d = {"title": str(d["title"]).strip()[:30], "desc": str(d["desc"]).strip()[:300], "fields": [str(x)[:30] for x in d["fields"]], "inputs": d["inputs"]}
     except Exception: return None, "JSON 하나로 답하지 않았다"
-    n = len(d["fields"])
+    n, ins = len(d["fields"]), d["inputs"]
+    if isinstance(ins, list) and ins and all(isinstance(a, list) for a in ins) and len({len(a) for a in ins}) == 1 and 1 <= len(ins[0]) <= 4 and len(ins[0]) != n:  # 입력 이름 개수만 어긋난 것은 입력에 맞춘다(작은 두뇌가 자주 틀린다)
+        n = len(ins[0]); d["fields"] = (d["fields"] + [f"입력{i+1}" for i in range(len(d["fields"]), n)])[:n]
     if not d["title"] or len(d["desc"]) <= 10: return None, "이름이나 설명이 너무 짧다"
     if not n or not isinstance(d["inputs"], list) or len(d["inputs"]) < 4 or not all(isinstance(a, list) and len(a) == n for a in d["inputs"]): return None, f"fields가 {n}개면 inputs의 묶음마다 값도 {n}개여야 하고, 묶음은 4개 이상이어야 한다"
     if len({json.dumps(a) for a in d["inputs"]}) < 4: return None, "입력이 서로 같다. 서로 다른 입력을 넣어라"
@@ -741,7 +781,7 @@ def check_problem(s, known):
     return d, ""
 def topic(tasks):
     """새 연습 문제의 주제. settings.json의 topic에 적으면 그것을 쓴다."""
-    return load(CONF, {}).get("topic") or ("생활에 쓸모 있는 작은 계산이다: 시간, 돈, 단위, 거리, 목록 정리." if any(n in SEED and n not in WEB for n in tasks) else "글자가 나오는 짧은 세로 영상(릴스)이다: 글 다듬기, 장면 나누기, 시간, 글자 크기, 위치, 색, 움직임.")
+    return load(CONF, {}).get("topic") or ("생활에 쓸모 있는 작은 계산이다: 시간, 돈, 단위, 거리, 목록 정리." if any(n in SEED and n not in WEB and n not in BOOK for n in tasks) else "글자가 나오는 짧은 세로 영상(릴스)이다: 글 다듬기, 장면 나누기, 시간, 글자 크기, 위치, 색, 움직임.")
 def invent(model, tasks):
     """스스로 문제를 낸다. 따로 짠 답 셋이 모두 같을 때만 '연습용'으로 두고, 틀리면 까닭을 듣고 두 번까지 다시 낸다."""
     pr = load(PRACTICE, []); known = model_problem(tasks, pr); hist = logs(); lv = step(hist)
@@ -790,7 +830,7 @@ def accept(pid, ok):
         g = grade(code, n, tasks[n])
         if g[0] != g[1]: return "다시 시험하니 통과하지 못해 올리지 않았습니다."
         keep(n, code); save_tasks(tasks)
-    store(PRACTICE, [y for y in pr if y["id"] != pid]); return "정식 도구로 올렸습니다." if ok else "버렸습니다."
+    store(PRACTICE, [y for y in pr if y["id"] != pid]); return "정식으로 올렸습니다." if ok else "버렸습니다."
 @locked
 def miss(q):
     m = load(MISSES, []); q = q.strip()[:500]
@@ -988,11 +1028,11 @@ def restart():
     return True
 def practise(model, end):
     """할 일이 다 끝나면 하는 연습: 요령 시험, 그다음 새 문제."""
-    if not any(s["model"] == model for s in load(SCORES, [])): score(model, "처음 실력")
+    if not any(s["model"] == model and s.get("total") == len(EXAM) for s in load(SCORES, [])): score(model, "처음 실력")
     try_lessons(model)
     if not model_problem(load_tasks(), load(PRACTICE, [])): return say('본보기로 삼을 문제가 아직 없어 새 문제는 내지 않습니다.')
     while time.time() < end and not STOP.is_set() and len(load(PRACTICE, [])) < 30: invent(model, load_tasks())
-    if len(load(PRACTICE, [])) >= 30: say("확인을 기다리는 연습용 도구가 30개라 새로 만들지 않습니다.")
+    if len(load(PRACTICE, [])) >= 30: say("확인을 기다리는 연습 문제가 30개라 새로 만들지 않습니다.")
 def idle_seconds():
     """키보드·마우스를 안 쓴 시간(초). 알 수 없으면 None이고, 그때는 자동 연습을 하지 않는다."""
     if os.name != "nt": return None
@@ -1234,14 +1274,14 @@ button{font:inherit;min-height:50px;border:0;border-radius:10px;background:var(-
 label{display:block;margin-bottom:12px;font-weight:700}input,textarea,select{font:inherit;font-weight:400;width:100%;padding:11px;border:2px solid var(--box);border-radius:10px;background:var(--bg);color:var(--ink);margin-top:4px}textarea{min-height:110px}
 output{display:block;font-size:24px;font-weight:700;color:var(--a);margin:14px 0;white-space:pre-wrap}#log{background:var(--box);border-radius:10px;padding:12px;height:300px;overflow:auto;white-space:pre-wrap;font-size:15px;margin:12px 0}
 .ck{display:flex;gap:10px;align-items:center}.ck input{width:24px;height:24px;margin:0;flex:none}pre{white-space:pre-wrap;margin:0 0 10px;font-size:15px}#pr .row button,#ms button{background:var(--bg)}#msgs>button{margin:0 0 14px}.row{display:flex;gap:10px}.row>*{flex:1}.m{background:var(--box);border-radius:10px;padding:10px 12px;margin:0 0 10px;white-space:pre-wrap}.m.me{background:#0b1f4b;color:#fff;margin-left:15%}small{font-size:14px;display:block}
-</style></head><body><header><h1>SVR(스브르)</h1><nav role="tablist"><button role="tab" data-t="tools">도구</button><button role="tab" data-t="work">코딩</button><button role="tab" data-t="chat">대화</button><button role="tab" data-t="grow">발전</button></nav></header><main>
-<section id="tools"><div id="list"><p id="none">아직 만든 도구가 없습니다. '코딩'에서 시작을 눌러 주세요.</p><div class="grid" id="done"></div><h2 id="th">아직 못 만든 것</h2><p id="todo"></p></div>
+</style></head><body><header><h1>SVR(스브르)</h1><nav role="tablist"><button role="tab" data-t="tools">만든 것</button><button role="tab" data-t="work">코딩</button><button role="tab" data-t="chat">대화</button><button role="tab" data-t="grow">발전</button></nav></header><main>
+<section id="tools"><div id="list"><p id="none">아직 만든 것이 없습니다. '코딩'에서 시작을 눌러 주세요.</p><div class="grid" id="done"></div><h2 id="th">아직 못 만든 것</h2><p id="todo"></p></div>
 <div id="one" hidden><button id="back">← 목록</button><h2 id="ot"></h2><p id="od"></p><form id="uf"><div id="fields"></div><button class="go">계산하기</button></form><output id="res"></output><button id="undo">이전 판으로 되돌리기</button></div></section>
-<section id="work" hidden><div class="row"><button class="go" id="start">20분 코딩 시작</button><button id="stop">멈춤</button></div><small>멈춤은 지금 생각이 끝난 뒤에 됩니다. 충전기를 꽂고 쓰세요.</small><div id="log"></div><h2>할 일 추가</h2>
+<section id="work" hidden><div class="row"><button class="go" id="start">코딩 시작</button><button id="stop">멈춤</button></div><small>멈춤을 누를 때까지 20분씩 이어서 합니다. 멈춤은 지금 생각이 끝난 뒤에 됩니다. 충전기를 꽂고 쓰세요.</small><div id="log"></div><h2>할 일 추가</h2>
 <form id="af"><label>이름<input id="at" placeholder="예: 할인 가격" maxlength="30"></label><label>무엇을 하나요<textarea id="ad" placeholder="예: 가격과 할인율(%)을 받아 할인된 가격을 정수로 돌려준다"></textarea></label><label>예시 4개 이상(한 줄에 하나, 입력 => 답)<textarea id="ae" placeholder="10000, 20 => 8000&#10;5000, 0 => 5000&#10;글자는 따옴표로: '가나' => 2"></textarea></label><button class="go">추가</button></form><p id="am" role="status"></p></section>
 <section id="chat" hidden><div id="msgs"></div><form id="cf"><label>질문<textarea id="q"></textarea></label><button class="go" id="send">보내기</button></form><small>코딩용 모델이라 틀린 말을 할 수 있습니다. 의료·대피 정보는 공식 자료로 확인하세요.</small></section>
 <section id="grow" hidden><p id="gs"></p><label class="ck"><input type="checkbox" id="auto"> 컴퓨터를 10분 넘게 안 쓰면 스스로 연습</label><small id="an"></small><label class="ck"><input type="checkbox" id="quiet"> 조용히 연습: 코어를 절반만 써서 팬 소리를 줄임</label><label>하루에 스스로 연습할 시간<select id="daily"><option value="60">1시간</option><option value="120">2시간</option><option value="240">4시간</option><option value="480">8시간</option><option value="0">제한 없음</option></select></label>
-<h2>확인을 기다리는 연습용 도구</h2><small>AI가 만들었거나 다른 PC에서 온 것이라 틀릴 수 있습니다. 예시의 답이 맞는지 보고 올려 주세요.</small><div id="pr"></div>
+<h2>확인을 기다리는 연습 문제</h2><small>AI가 만들었거나 다른 PC에서 온 것이라 틀릴 수 있습니다. 예시의 답이 맞는지 보고 올려 주세요.</small><div id="pr"></div>
 <h2>다른 PC와 나누기</h2><small>모든 PC에서 같은 공유 폴더(구글 드라이브 같은 동기화 폴더나 USB)를 정하면 배운 것을 svr이 켜져 있는 동안 10분마다 주고받습니다. 아래 목록만 나가고 질문·대화는 나가지 않습니다.</small><form id="sf"><label>공유 폴더<input id="sd" placeholder="예: G:\내 드라이브\svr"></label><button class="go">이 폴더로 나누기</button></form><p id="sm" role="status"></p><div class="row"><button id="sy">지금 나누기</button><button id="so">나누기 끄기</button></div><div id="si"></div>
 <h2>새 판</h2><p id="pv" role="status"></p><div class="row"><button id="pc">새 판 확인</button><button id="pb">이전 판으로</button></div>
 <h2>못 답한 질문</h2><small>대화에서 '못 풀었어요'를 누른 질문입니다. 보내기 싫은 것은 지우세요.</small><div id="ms"></div>
@@ -1264,11 +1304,11 @@ $('auto').onchange=()=>post('/auto',{on:$('auto').checked});$('quiet').onchange=
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('card').value);$('copy').textContent='복사됨'}catch(e){$('card').select();$('copy').textContent='글이 선택됐습니다'}setTimeout(()=>$('copy').textContent='복사',2000)};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.t));tab('tools');
 async function load(){try{S=await(await fetch('/state')).json()}catch(e){$('log').textContent='svr이 꺼져 있습니다. 다시 켜 주세요.';return}
- const d=S.tasks.filter(t=>t.v),n=S.tasks.filter(t=>!t.v),k=JSON.stringify(d.map(t=>t.name));
+ const d=S.tasks.filter(t=>t.v&&!t.book),n=S.tasks.filter(t=>!t.v),k=JSON.stringify(d.map(t=>t.name));
  if($('done').dataset.k!==k){$('done').dataset.k=k;$('done').replaceChildren(...d.map(t=>{const b=el('button',t.title);b.onclick=()=>t.web?window.open('/page/'+t.name):open1(t);return b}))}
  $('none').hidden=!!d.length;$('th').hidden=!n.length;$('todo').textContent=n.map(t=>t.title).join(', ');
  const g=$('log'),end=g.scrollTop+g.clientHeight>g.scrollHeight-30,x=(S.running?'':S.log?'':'아직 기록이 없습니다.')+S.log;if(g.textContent!==x){g.textContent=x;if(end)g.scrollTop=1e9}
- $('start').disabled=S.running||busy;$('start').textContent=S.running?'코딩하는 중':'20분 코딩 시작';$('stop').disabled=!S.running;$('send').disabled=S.running||busy;$('send').textContent=S.running?'코딩이 끝나면 쓸 수 있습니다':busy?'답하는 중':'보내기'}
+ $('start').disabled=S.running||busy;$('start').textContent=S.running?'코딩하는 중':'코딩 시작';$('stop').disabled=!S.running;$('send').disabled=S.running||busy;$('send').textContent=S.running?'코딩이 끝나면 쓸 수 있습니다':busy?'답하는 중':'보내기'}
 function open1(t){cur=t;$('list').hidden=true;$('one').hidden=false;$('ot').textContent=t.title;$('od').textContent=t.desc;$('res').textContent='';$('undo').hidden=t.v<2;
  $('fields').replaceChildren(...t.ex.map((v,i)=>{const l=el('label',t.fields[i]||('입력 '+(i+1))),big=typeof v==='object',f=document.createElement(big?'textarea':'input');f.id='f'+i;f.value=big?JSON.stringify(v,null,1):v;if(typeof v==='number')f.inputMode='text';l.append(f);return l}))}
 $('back').onclick=()=>{$('one').hidden=true;$('list').hidden=false};
@@ -1285,7 +1325,13 @@ load();setInterval(load,2000)}</script></body></html>
 """
 def running(): return bool(JOB["t"] and JOB["t"].is_alive())
 def work():
-    try: run(20)
+    """멈춤을 누르거나 할 일이 떨어질 때까지 20분씩 쉬지 않고 이어서 한다. 스스로 연습할 때는 하루 연습 시간을 다 쓰면 그만둔다."""
+    try:
+        t0 = time.time(); c = load(CONF, {}); used = c.get("used", 0) if c.get("day") == time.strftime("%Y-%m-%d") else 0
+        while True:
+            t = time.time(); run(20)
+            if STOP.is_set() or time.time() - t < 19 * 60: break  # 멈춤을 눌렀거나, 할 일이 없어 일찍 끝났으면 그만둔다
+            if JOB.get("gentle") and daily() and used + (time.time() - t0) / 60 >= daily(): break
     except Halt as e: say(str(e))
     except Exception as e: say(f"멈췄습니다: {type(e).__name__} {e}")
 def convert(v, ex):
@@ -1314,7 +1360,7 @@ class Web(BaseHTTPRequestHandler):
         if self.path == "/grow":
             try: card = report_card()
             except Halt as e: card = str(e)
-            c = load(CONF, {}); return self.send({"scores": load(SCORES, []), "tips": sum(x["on"] for x in load(LESSONS, [])), "auto": c.get("auto", False), "quiet": c.get("quiet", False), "idle": idle_seconds() is not None, "used": c.get("used", 0) if c.get("day") == time.strftime("%Y-%m-%d") else 0, "daily": daily(c),
+            c = load(CONF, {}); return self.send({"scores": load(SCORES, []), "tips": sum(x["on"] for x in load(LESSONS, [])), "auto": c.get("auto", False), "quiet": quiet(c), "idle": idle_seconds() is not None, "used": c.get("used", 0) if c.get("day") == time.strftime("%Y-%m-%d") else 0, "daily": daily(c),
                 "practice": [{k: v for k, v in x.items() if k != "code"} for x in load(PRACTICE, [])], "misses": [m["q"] for m in load(MISSES, [])], "card": card,
                 "share": c.get("share", ""), "guess": "" if c.get("share") else guess_share(), "synced": JOB.get("synced", ""), "version": VERSION, "got": JOB.get("got", 0), "prev": PREV.exists(), "items": [{"k": x["k"], "kind": x["kind"], "title": x["title"], "hide": x["k"] in c.get("hide", [])} for x in (shareable(load_tasks()) if TASKS.exists() else [])]})
         if self.path.startswith("/page/"):
@@ -1326,7 +1372,7 @@ class Web(BaseHTTPRequestHandler):
         if self.path != "/state": return self.send({}, code=404)
         try: tasks, note = load_tasks(), ""
         except Halt as e: tasks, note = {}, str(e)
-        self.send({"running": running(), "log": note or "".join(a + b for a, b in LINES), "tasks": [{"name": n, "title": label(n, t)[0], "fields": label(n, t)[1:], "desc": t[0], "ex": [] if is_web(t) else t[1][0][0], "web": is_web(t), "v": len(versions(n))} for n, t in tasks.items()]})
+        self.send({"running": running(), "log": note or "".join(a + b for a, b in LINES), "tasks": [{"name": n, "title": label(n, t)[0], "fields": label(n, t)[1:], "desc": t[0], "ex": [] if is_web(t) else t[1][0][0], "web": is_web(t), "book": n in BOOK, "v": len(versions(n))} for n, t in tasks.items()]})
     def do_POST(self):
         # 다른 웹사이트가 몰래 부르지 못하게 막는다
         if not self.mine() or self.headers.get("X-Svr") != "1" or self.headers.get("Origin") not in (None, f"http://{self.headers.get('Host')}"): return self.send({}, code=403)
@@ -1409,7 +1455,7 @@ def main():
         if sys.argv[1] == "web": return web()
         return print("쓰는 법: python svr.py [web | run 분 | report | exam 모델 | share 폴더 | unshare | patch | rollback]")
     while True:
-        print("\n== 스브르 ==\n 1. 스스로 코딩하기(20분)\n 2. 할 일 추가\n 3. 만든 도구 쓰기\n 4. 성적 보기\n 5. 이전 판으로 되돌리기\n 6. AI와 대화\n 7. 버튼 화면 열기\n 0. 끝")
+        print("\n== 스브르 ==\n 1. 스스로 코딩하기(20분)\n 2. 할 일 추가\n 3. 만든 것 쓰기\n 4. 성적 보기\n 5. 이전 판으로 되돌리기\n 6. AI와 대화\n 7. 버튼 화면 열기\n 0. 끝")
         try: c = input("번호: ").strip()
         except (EOFError, KeyboardInterrupt): return
         if c == "0": return

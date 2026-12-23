@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 12  # 패치를 낼 때마다 1씩 올린다
+VERSION = 13  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1342,7 +1342,7 @@ def undo():
 # 대화 도구: 읽고 셈하기만 한다. 파일을 고치거나 프로그램을 돌리거나 인터넷에 나가지 않는다.
 OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow, ast.USub: operator.neg, ast.UAdd: operator.pos}
 FNS, DAYS = {"round": round, "abs": abs, "min": min, "max": max, "sqrt": math.sqrt}, "월화수목금토일"
-TOOLSET = {"tool_rounds": 3, "doc_parts": 3, "doc_chars": 600}  # 한 답에 도구를 쓰는 횟수, 자료에서 가져오는 토막 수, 토막 길이(글자). 설정 파일의 같은 이름 칸이 있으면 그 값을 쓴다
+TOOLSET = {"tool_rounds": 3, "doc_parts": 3, "doc_chars": 600}  # 한 답에 도구를 부르는 횟수(같은 것을 또 부르면 세지 않고 앞의 결과를 준다), 자료에서 가져오는 토막 수, 토막 길이(글자). 설정 파일의 같은 이름 칸이 있으면 그 값을 쓴다
 def knob(k, c=None): v = (load(CONF, {}) if c is None else c).get(k); return v if type(v) is int and v > 0 else TOOLSET[k]
 def calc(expression):
     """식을 파이썬으로 돌리지 않고, 숫자와 사칙연산·괄호·몇 가지 함수만 직접 읽어 셈한다."""
@@ -1364,11 +1364,13 @@ def calc(expression):
     except ZeroDivisionError: return "0으로 나눌 수 없음"
     except Exception: return f"식을 읽지 못함. 숫자와 + - * / ( ) 만 써서 다시 적을 것: {expression}"
 def aday(s):
-    s = str(s).strip(); near = {"오늘": 0, "today": 0, "": 0, "내일": 1, "tomorrow": 1, "모레": 2, "어제": -1, "yesterday": -1}
+    s = str(s).strip(); near = {"오늘": 0, "today": 0, "": 0, "내일": 1, "tomorrow": 1, "모레": 2, "글피": 3, "어제": -1, "yesterday": -1, "그저께": -2, "그제": -2}
     if s.lower() in near: return datetime.date.today() + datetime.timedelta(days=near[s.lower()])
     m = re.search(r"(\d{4})\D+(\d{1,2})\D+(\d{1,2})", s)
+    if m: return datetime.date(int(m[1]), int(m[2]), int(m[3]))
+    m = re.search(r"(\d{1,2})\s*월\s*(\d{1,2})\s*일?|^(\d{1,2})[-/.](\d{1,2})$", s)  # 해가 없으면 오늘이나 그 뒤에 처음 오는 그 날짜
     if not m: raise ValueError(f"날짜를 읽지 못함. 2027-01-08 꼴로 적을 것: {s}")
-    return datetime.date(int(m[1]), int(m[2]), int(m[3]))
+    t = datetime.date.today(); d = datetime.date(t.year, int(m[1] or m[3]), int(m[2] or m[4])); return d if d >= t else d.replace(year=t.year + 1)
 def dated(d): return f"{d.isoformat()} {DAYS[d.weekday()]}요일"
 def date_info(date="오늘"): return dated(aday(date))
 def date_add(date="오늘", days=0): return dated(aday(date) + datetime.timedelta(days=int(days or 0)))
@@ -1408,12 +1410,36 @@ def search_docs(query, c=None):
         except OSError: continue
     return "\n".join(f"[{n}] {p}" for _, n, p in best) or ("자료에 없음" if q else "찾을 낱말이 없음")
 def tooldef(name, about, **args): return {"type": "function", "function": {"name": name, "description": about, "parameters": {"type": "object", "properties": {k: {"type": "integer" if k == "days" else "string", "description": v} for k, v in args.items()}, "required": list(args)}}}
-TOOLS = {"calc": (calc, "계산기", tooldef("calc", "숫자 계산을 정확히 한다. 덧셈, 뺄셈, 곱셈, 나눗셈, 퍼센트. 암산하지 말고 꼭 이것을 쓴다.", expression="계산식. 예: 23000*20+58000*4")),
-    "date_info": (date_info, "달력", tooldef("date_info", "어떤 날짜가 무슨 요일인지 알려 준다.", date="날짜. 예: 2027-01-08 또는 오늘")),
+TOOLS = {"calc": (calc, "계산기", tooldef("calc", "숫자 계산을 정확히 한다. 덧셈, 뺄셈, 곱셈, 나눗셈, 퍼센트. 암산하지 말고 꼭 이것을 쓴다.", expression="계산식. 예: 23000*20+58000*4. 3개에 1200원일 때 7개 값은 1200/3*7")),
+    "date_info": (date_info, "달력", tooldef("date_info", "어떤 날짜가 무슨 요일인지 알려 준다. 요일을 알고 싶은 바로 그 날짜를 넣는다.", date="요일을 알고 싶은 날짜. 예: 2027-01-08, 1월 8일, 오늘")),
     "date_add": (date_add, "달력", tooldef("date_add", '어떤 날짜에서 며칠 뒤(또는 며칠 전)가 몇 월 며칠 무슨 요일인지 알려 준다. "100일 뒤", "3주 전" 같은 물음에 쓴다.', date="기준 날짜. 예: 오늘 또는 2027-01-08", days="더할 날 수. 뒤면 양수, 전이면 음수. 예: 100")),
     "days_between": (days_between, "달력", tooldef("days_between", "두 날짜 사이가 며칠인지 센다.", start="시작 날짜. 예: 오늘", end="끝 날짜. 예: 2027-01-08")),
     "search_docs": (search_docs, "자료 찾기", tooldef("search_docs", "사용자의 자료 폴더에서 관련 글을 찾아 준다. 사실, 규정, 일정, 사람, 지식을 물으면 지어내지 말고 꼭 이것으로 찾는다.", query="찾을 낱말들. 예: 환불 규정"))}
 USED = r"(?m)^\[(?:" + "|".join(dict.fromkeys(t[1] for t in TOOLS.values())) + r")\][^\n]*\n?"
+MAKES = r"써\s*줘|써\s*주|작성|지어|만들어|짜\s*줘|짜\s*주|코드|함수|프로그램|번역|옮겨|영어로|일본어로|중국어로|한국어로|파이썬|자바스크립트|python|javascript|html|css|sql|json"  # 새로 쓰는 일
+WORKS = r"요약|간추|줄여|다듬|고쳐|바꿔\s*써|교정|맞춤법|분류|나눠|뽑아|추출|골라"  # 받은 글을 손보는 일
+SUMS = r"합계|총액|더하|더한|빼|곱|나누기|나누면|나눈|평균|퍼센트|할인|계산|\d\s*[-+*/×÷xX]\s*\d"  # 셈하라는 말
+ASKS = r"얼마|%|몇\s*(?:개|원|명|배)"  # 셈일 수도 있고 글에서 읽으면 되는 것일 수도 있는 말. 긴 글을 받았을 때는 셈으로 치지 않는다
+WHENS = r"요일|며칠|몇\s*일|날짜|오늘|내일|모레|어제|언제|디데이|d-?day|올해|내년|작년|\d+\s*(?:일|주|달|개월|년)\s*(?:뒤|후|전|남)|\d+\s*월\s*\d+\s*일|\d{4}\s*[-./년]"
+def given(q):
+    """물음에 손볼 글이 함께 들어 있는가: 길거나, 줄이 여럿이거나, 따옴표나 쌍점 뒤에 글이 있다."""
+    return len(q) > 120 or "\n" in q or bool(re.search(r"[:：]\s+\S.{9,}|['\"‘“「『][^'\"’”」』]{8,}['\"’”」』]", q))
+def ahead(q):
+    """물음에 해 없이 적힌 날짜(네 개까지)가 앞으로 오는 날이면 몇 년 몇 월 며칠 무슨 요일인지. 두뇌는 해를 자주 틀린다."""
+    out = []
+    for m in re.finditer(r"(?<!년 )(?<!년)(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일", str(q or "")):
+        try: x = f"{int(m[1])}월 {int(m[2])}일은 {dated(aday(m[0]))}"
+        except ValueError: continue
+        if x not in out: out.append(x)
+    return ", ".join(out[:4])
+def offer(q):
+    """물음을 보고 내밀 도구를 고른다. 늘 다 내밀면 요약·분류·글 다듬기에도 자료를 찾느라 느려지고 답이 틀어진다(12판).
+    받은 글을 손보는 일에는 자료 찾기와 달력을 내밀지 않고, 셈은 시킨 말에 셈하라는 뜻이 있을 때만, 자료 찾기는 짧게 묻는 말에만 내민다."""
+    q = str(q or "").strip(); has = given(q); head = re.split(r"\n\s*\n|[:：]\s+", q, 1)[0] if has else q; low = (head if len(head) >= 8 else q).lower()
+    big = has and len(q) > 200; names = ["calc"] if re.search(r"\d", q) and (re.search(SUMS, low) or not big and re.search(ASKS, low)) else []
+    if re.search(WHENS, low) and not (big or re.search(MAKES, low) or has and re.search(WORKS, low)): names += ["date_info", "date_add", "days_between"]  # 긴 글을 받았으면 날짜는 그 글에서 읽는다. 해 없는 날짜는 머리말에서 미리 풀어 준다(ahead)
+    if not has and not re.search(MAKES, low): names.append("search_docs")
+    return names
 def use_tool(name, args, c=None):
     """두뇌가 부른 도구를 돌려 (두뇌에게 줄 결과, 화면에 보일 한 줄)을 돌려준다."""
     if name not in TOOLS: return "없는 도구", ""
@@ -1431,12 +1457,18 @@ def deltas(body):
             if l.startswith("data: {"): yield (json.loads(l[6:]).get("choices") or [{}])[0].get("delta") or {}
 def talk(messages):
     """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다."""
-    model, c, n = brain(chat=True), load(CONF, {}), 0; tools = [t[2] for t in TOOLS.values()]
+    model, c, n, turns, got = brain(chat=True), load(CONF, {}), 0, 0, {}; cap = knob("tool_rounds", c)
+    q = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), ""); names = offer(q); tools = [TOOLS[x][2] for x in names]; days = ahead(q)
     past = [{**m, "content": re.sub(USED, "", str(m.get("content") or ""))} if m.get("role") == "assistant" else m for m in messages[-6:]]  # 화면에 보인 '쓴 도구' 줄은 빼고 넘긴다. 두면 두뇌가 도구를 쓰지 않고 그 줄을 흉내 낸다
-    ms = [{"role": "system", "content": f"한국어로 짧고 분명하게 답한다. 모르면 모른다고 한다. 오늘은 {dated(datetime.date.today())}이다. 계산, 날짜, 자료에 있는 사실은 도구로 확인하고 도구 결과를 그대로 믿는다. 자료에 없으면 모른다고 한다. 인사나 설명처럼 도구가 필요 없는 말에는 바로 답한다."}] + past
+    rule = f"한국어로 짧고 분명하게 답한다. 다른 언어로 써 달라는 글은 그 언어로 쓴다. 모르면 모른다고 한다. 오늘은 {dated(datetime.date.today())}이다. 해를 말하지 않은 날짜는 오늘 뒤에 처음 오는 그 날짜로 본다." + (f" 앞으로 오는 날이라면 {days}이다." if days else "")
+    if "calc" in names or "date_info" in names: rule += " 계산과 날짜는 도구로 확인하고 도구 결과를 그대로 믿는다."
+    if "search_docs" in names: rule += " 사실, 규정, 일정, 사람처럼 자료에 있을 만한 것을 물으면 자료 찾기 도구로 찾아 자료에 있는 사실로 답하고, 자료에 없으면 모른다고 한다. 인사나 설명처럼 도구가 필요 없는 말에는 도구 이름을 꺼내지 말고 바로 답한다."
+    if not names: rule += " 사용자가 준 글과 시킨 일만 보고 바로 답한다."
+    ms = [{"role": "system", "content": rule}] + past
     while True:
         body = {"model": model, "stream": True, "reasoning_effort": "none", "max_tokens": 800, "temperature": .1, "top_k": 50, "repeat_penalty": 1.1, "messages": ms}
-        if tools and n < knob("tool_rounds", c): body["tools"] = tools
+        if not names: body.update(temperature=.4); del body["top_k"], body["repeat_penalty"]  # 도구 없이 글만 쓰는 일은 도구를 붙이기 전(10판)과 같은 값으로 묻는다
+        if tools and n < cap and turns < cap: body["tools"] = tools
         calls, text = {}, ""
         try:
             for d in deltas(body):
@@ -1447,13 +1479,20 @@ def talk(messages):
                 if x and "</think>" in x: x = "\x00" + x.split("</think>")[-1].lstrip()  # 생각을 껐는데도 새어 나온 생각은 지우라고 화면에 알린다
                 if x: text += x; yield x
         except urllib.error.HTTPError as e:  # 도구를 모르는 두뇌(Ollama의 일부 모델)면 도구 없이 답한다
-            if e.code != 400 or "tools" not in body or n: raise
+            if e.code != 400 or "tools" not in body or turns: raise
             tools = []; continue
         if not calls: return
-        n += 1; tc = [{"id": k["id"] or f"c{n}_{i}", "type": "function", "function": {"name": k["name"], "arguments": k["args"] or "{}"}} for i, k in sorted(calls.items())]
+        turns += 1; tc = [{"id": k["id"] or f"c{turns}_{i}", "type": "function", "function": {"name": k["name"], "arguments": k["args"] or "{}"}} for i, k in sorted(calls.items())]
         ms.append({"role": "assistant", "content": text.split("\x00")[-1], "tool_calls": tc})
         if text and not text.endswith("\n"): yield "\n"
-        for t in tc: out, seen = use_tool(t["function"]["name"], t["function"]["arguments"], c); ms.append({"role": "tool", "tool_call_id": t["id"], "content": out}); yield seen
+        for t in tc:  # 한 번에 여럿을 불러도 정한 횟수까지만 돌리고, 같은 것을 또 부르면 앞의 결과를 준다
+            key = (t["function"]["name"], re.sub(r"\s+", "", t["function"]["arguments"]))
+            if key in got: out, seen = got[key], ""
+            elif key[0] not in names: out, seen = "없는 도구", ""
+            elif n >= cap: out, seen = "도구를 더 쓸 수 없음. 지금까지 받은 결과로 답할 것", ""
+            else: n += 1; out, seen = use_tool(key[0], t["function"]["arguments"], c); got[key] = out
+            ms.append({"role": "tool", "tool_call_id": t["id"], "content": out})
+            if seen: yield seen
 def chat():
     ms = []; print("그냥 엔터를 누르면 끝납니다.")
     while q := input("나: ").strip():

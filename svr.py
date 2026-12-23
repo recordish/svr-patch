@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 13  # 패치를 낼 때마다 1씩 올린다
+VERSION = 14  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1342,7 +1342,7 @@ def undo():
 # 대화 도구: 읽고 셈하기만 한다. 파일을 고치거나 프로그램을 돌리거나 인터넷에 나가지 않는다.
 OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow, ast.USub: operator.neg, ast.UAdd: operator.pos}
 FNS, DAYS = {"round": round, "abs": abs, "min": min, "max": max, "sqrt": math.sqrt}, "월화수목금토일"
-TOOLSET = {"tool_rounds": 3, "doc_parts": 3, "doc_chars": 600}  # 한 답에 도구를 부르는 횟수(같은 것을 또 부르면 세지 않고 앞의 결과를 준다), 자료에서 가져오는 토막 수, 토막 길이(글자). 설정 파일의 같은 이름 칸이 있으면 그 값을 쓴다
+TOOLSET = {"tool_rounds": 3, "doc_parts": 3, "doc_chars": 600, "wiki_chars": 800}  # 한 답에 도구를 부르는 횟수(같은 것을 또 부르면 세지 않고 앞의 결과를 준다), 자료에서 가져오는 토막 수, 토막 길이(글자), 위키백과 토막 길이(글자). 설정 파일의 같은 이름 칸이 있으면 그 값을 쓴다
 def knob(k, c=None): v = (load(CONF, {}) if c is None else c).get(k); return v if type(v) is int and v > 0 else TOOLSET[k]
 def calc(expression):
     """식을 파이썬으로 돌리지 않고, 숫자와 사칙연산·괄호·몇 가지 함수만 직접 읽어 셈한다."""
@@ -1408,15 +1408,92 @@ def search_docs(query, c=None):
                 x = (f.stem + " " + p).lower(); flat = re.sub(r"\s+", "", x); words = set(re.findall(r"[0-9a-z]+", x)); n = sum((g in words) if g[0] < "가" else (g in flat) for g in q)
                 if n and (len(best) < top or n > best[-1][0]): best.append((n, f.name, p)); best.sort(key=lambda o: -o[0]); del best[top:]
         except OSError: continue
+    wk = wiki_file(c) if q else None
+    if wk:  # 받아 둔 위키백과가 있으면: 자료 폴더에서 물음의 낱말(끝말을 뗀 것)과 가장 많이 겹치는 토막 하나와, 낱말 조각이 둘 넘게(3분의 1 넘게) 겹치는 토막을 먼저 두고, 남는 자리(적어도 하나)를 위키백과로 채운다. 자료 폴더에서 찾은 것이 있으면 위키백과에서는 제목이 맞는 문서만 더한다
+        key = bits(" ".join(min(f, key=len) for f in wiki_words(query))); hits = sorted(((sum(g in re.sub(r"\s+", "", (o[1] + o[2]).lower()) for g in key), o) for o in best), key=lambda x: -x[0])
+        near = [o for i, (m, o) in enumerate(hits) if m >= (1 if i == 0 else max(2, len(key) // 3))][:max(top - 1, 1)]; more = search_wiki(wk, query, top - len(near), knob("wiki_chars", c), not near)
+        if near or more: return "\n".join([f"[{n}] {p}" for _, n, p in near] + more)
     return "\n".join(f"[{n}] {p}" for _, n, p in best) or ("자료에 없음" if q else "찾을 낱말이 없음")
+# 받아 둔 위키백과: 위키백과 원본(.zim)을 찾기 좋게 옮겨 담은 파일(ko_top.db)을 읽기만 한다. 파일이 없으면 아무 일도 하지 않는다. 인터넷에 나가지 않는다.
+WIKI_ENDS = ("에서는", "으로는", "에서의", "이라는", "에서", "에게", "한테", "으로", "부터", "까지", "처럼", "보다", "이란", "이라", "이며", "이고", "이다", "과의", "와의", "은", "는", "이", "가", "을", "를", "의", "에", "로", "와", "과", "도", "만", "란", "야")  # 낱말 끝에서 떼어 볼 말
+WIKI_SKIP = set("무엇 뭐 뭐야 뭔가 언제 어디 어디야 누구 누구야 어떤 어떻게 왜 몇 얼마 얼마야 얼마지 무슨 어느 알려 알려줘 알려주세요 설명 설명해 설명해줘 대해 대해서 대한 관해 관한 있어 있나 있는 하는 인가 인지 뭐지 좀 그 이 저 것 수 때 요약 요약해 요약해줘 줘 해줘 짧게 세 줄로".split())  # 찾을 때 빼는 말
+def wiki_file(c=None):
+    """받아 둔 위키백과 파일. 설정의 wiki가 없으면 svr 폴더의 wiki 안 ko_top.db. 파일이 없으면 None."""
+    p = (load(CONF, {}) if c is None else c).get("wiki"); p = Path(p) if isinstance(p, str) and p else HOME / "wiki" / "ko_top.db"
+    try: return p.resolve() if p.is_file() else None
+    except OSError: return None
+def wiki_words(q):
+    """물음의 낱말마다 그 낱말과 끝말을 뗀 꼴들. 묻는 말(무엇, 언제 …)은 뺀다."""
+    out = []
+    for w in re.findall(r"[0-9A-Za-z가-힣一-鿿]+", str(q)):
+        forms = [f for f in dict.fromkeys([w] + [w[:-len(j)] for j in WIKI_ENDS if w.endswith(j) and len(w) - len(j) >= 2]) if f not in WIKI_SKIP]
+        if w not in WIKI_SKIP and forms and forms not in out: out.append(forms)
+    return out
+def wiki_cut(text, n):
+    """글을 n자 안에서 문장이나 줄 끝에 맞춰 자른 앞부분과 나머지."""
+    if len(text) <= n: return text.strip(), ""
+    a = text.rfind("다. ", 0, n); m = max(a + 2 if a >= 0 else -1, text.rfind("\n", 0, n)); m = m if m >= n // 3 else n
+    return text[:m].strip(), text[m:].strip()
+def wiki_find(db, q, k=3, size=800, loose=True):
+    """물음에 맞는 토막을 k개까지 (어떻게 찾았나, 토막 번호, 문서 제목, 갈래, 글)로 돌려준다. 글은 size자까지.
+    물음에서 문서 제목(또는 넘겨주기 이름)과 같은 첫 낱말을 그 물음의 문서로 본다. 그 문서의 머리글(줄글)과 정보 상자에서 물음에 맞는 줄을 한 토막으로 먼저 주고,
+    나머지 낱말이 많이 겹치는 토막을 둘까지 준다. 남는 자리는 그 낱말과 나머지 낱말이 함께 든 토막을 온 문서에서 찾아 채운다(없는 것을 물었을 때 엉뚱한 글을 줄인다)."""
+    ws, hit, seen, at = wiki_words(q), [], set(), None
+    def add(how, r):
+        if r[0] not in seen and len(hit) < k: seen.add(r[0]); hit.append((how, *r[:3], r[3][:size].strip()))
+    for i, forms in enumerate(ws):  # 한 글자 낱말('법', '수')은 그것만 물었을 때만 제목으로 친다
+        for f in forms:
+            r = None if len(f) < 2 and len(ws) > 1 else db.execute("select id from doc where title=? limit 1", (f,)).fetchone() or db.execute("select doc from alias where name=? limit 1", (f,)).fetchone()
+            if r: at = (i, r[0]); break
+        if at: break
+    parts = db.execute("select id, title, sec, body from part where doc=? order by id", (at[1],)).fetchall() if at else []
+    rest = [min(f, key=len) for j, f in enumerate(ws) if j != (at[0] if at else 0)]
+    if parts:
+        grams = [w[x:x + 2] for w in rest for x in range(len(w) - 1)]; name = parts[0][1]
+        heads = [p for n, p in enumerate(parts[:8]) if not p[2] and not any(o[2] for o in parts[:n])]; seen.update(p[0] for p in heads)  # 첫 갈래 제목이 나오기 전의 토막들: 정보 상자, 목차, 머리글이 섞여 있다
+        lines = [l.strip() for p in heads for l in p[3].split("\n") if l.strip() and "참고하십시오" not in l and "연결됩니다" not in l and l.count("·") < 5]
+        flow = [l for l in lines if len(l) >= 50 and " | " not in l and "다." in l]  # 줄글
+        hot = [l for l in lines if l not in flow and any(g in l.replace(" ", "") for g in grams)]; rows = hot + [l for l in lines if " | " in l and l not in hot]  # 정보 상자의 줄: 물음의 낱말이 든 줄 먼저
+        lead, tail = wiki_cut("\n".join(flow), size * 5 // 8 if rest and rows else size); tails = []
+        while tail and len(tails) < 4: a, tail = wiki_cut(tail, size); tails.append((-1 - len(tails), name, "", a))
+        if lead or rows: add("제목", (0, name, "", lead + "\n" + "\n".join(rows) if rest and rows else lead or "\n".join(rows)))
+        def near(p):
+            sec, body, s = p[2].replace(" ", ""), p[3].replace(" ", ""), 0
+            for w in rest: g = [w[x:x + 2] for x in range(len(w) - 1)] or [w]; s += (sum(x in body for x in g) + 2 * sum(x in sec for x in g)) / len(g) * (1 if len(w) > 1 else .3)
+            return s
+        def often(p): return -sum(min(p[3].count(g), 5) for g in grams)
+        more = sorted(((near(p), p) for p in tails + [p for p in parts if p[0] not in seen and len(p[3]) >= 100]), key=lambda o: (-o[0], often(o[1]), abs(o[1][0]))) if rest else [(2, p) for p in tails]
+        for s, p in more[:2]:  # 갈래 제목이 맞거나 낱말 둘이 겹치면 둘까지. 낱말 하나만 겹치면, 정보 상자에 맞는 줄이 없었을 때만 가장 여러 번 나온 토막 하나
+            if s >= 2 or s >= .5 and len(hit) < 2 and not hot: add("제목", p)
+        if hot or len(hit) > 1: return hit
+    if ws and len(hit) < k and (rest or not at) and (loose or at):  # loose가 아니면 제목이 맞는 문서를 찾았을 때만 다른 문서의 글을 더한다
+        def any_of(fs): return "(" + " OR ".join('"' + f.replace('"', "") + '"*' for f in fs) + ")"
+        others = [f for j, forms in enumerate(ws) for f in forms if j != (at[0] if at else 0)]; m = any_of(ws[at[0] if at else 0]) + (" AND " + any_of([f for f in others if len(f) > 1] or others) if others else "")
+        for r in db.execute("select rowid, title, sec, body from find where find match ? order by bm25(find, 8.0, 2.0, 1.0) limit ?", (m, 4 * k)):
+            if len(r[3]) >= 150 and len(r[3]) >= 40 * (1 + r[3].count("\n")): add("본문", r)  # 짧은 쪼가리와 목록은 뺀다
+            if at and hit and hit[-1][0] == "본문": break  # 물음의 문서를 찾았으면 다른 문서의 글은 하나만 더한다
+    return hit
+def search_wiki(f, query, top, size, loose=True):
+    """받아 둔 위키백과에서 찾은 토막들을 '[위키백과: 제목 - 갈래] 글' 꼴로. 파일을 읽지 못하면 빈 목록."""
+    try:
+        import sqlite3
+        db = sqlite3.connect(f.as_uri() + "?mode=ro", uri=True)
+        try: return [f"[위키백과: {(t + ' - ' + s if s else t).replace(']', ')')}] " + b.replace("\n[", "\n [") for _, _, t, s, b in wiki_find(db, query, top, size, loose)]
+        finally: db.close()
+    except Exception: return []
 def tooldef(name, about, **args): return {"type": "function", "function": {"name": name, "description": about, "parameters": {"type": "object", "properties": {k: {"type": "integer" if k == "days" else "string", "description": v} for k, v in args.items()}, "required": list(args)}}}
 TOOLS = {"calc": (calc, "계산기", tooldef("calc", "숫자 계산을 정확히 한다. 덧셈, 뺄셈, 곱셈, 나눗셈, 퍼센트. 암산하지 말고 꼭 이것을 쓴다.", expression="계산식. 예: 23000*20+58000*4. 3개에 1200원일 때 7개 값은 1200/3*7")),
     "date_info": (date_info, "달력", tooldef("date_info", "어떤 날짜가 무슨 요일인지 알려 준다. 요일을 알고 싶은 바로 그 날짜를 넣는다.", date="요일을 알고 싶은 날짜. 예: 2027-01-08, 1월 8일, 오늘")),
     "date_add": (date_add, "달력", tooldef("date_add", '어떤 날짜에서 며칠 뒤(또는 며칠 전)가 몇 월 며칠 무슨 요일인지 알려 준다. "100일 뒤", "3주 전" 같은 물음에 쓴다.', date="기준 날짜. 예: 오늘 또는 2027-01-08", days="더할 날 수. 뒤면 양수, 전이면 음수. 예: 100")),
     "days_between": (days_between, "달력", tooldef("days_between", "두 날짜 사이가 며칠인지 센다.", start="시작 날짜. 예: 오늘", end="끝 날짜. 예: 2027-01-08")),
-    "search_docs": (search_docs, "자료 찾기", tooldef("search_docs", "사용자의 자료 폴더에서 관련 글을 찾아 준다. 사실, 규정, 일정, 사람, 지식을 물으면 지어내지 말고 꼭 이것으로 찾는다.", query="찾을 낱말들. 예: 환불 규정"))}
+    "search_docs": (search_docs, "자료 찾기", tooldef("search_docs", "사용자의 자료 폴더와 받아 둔 위키백과에서 관련 글을 찾아 준다. 사실, 규정, 일정, 사람, 지식을 물으면 지어내지 말고 꼭 이것으로 찾는다.", query="찾을 낱말들. 물음에 나온 말 그대로, 알고 싶은 것의 이름을 맨 앞에 적는다. 예: 환불 규정, 세종대왕 출생"))}
 USED = r"(?m)^\[(?:" + "|".join(dict.fromkeys(t[1] for t in TOOLS.values())) + r")\][^\n]*\n?"
-MAKES = r"써\s*줘|써\s*주|작성|지어|만들어|짜\s*줘|짜\s*주|코드|함수|프로그램|번역|옮겨|영어로|일본어로|중국어로|한국어로|파이썬|자바스크립트|python|javascript|html|css|sql|json"  # 새로 쓰는 일
+WRITES = r"써\s*줘|써\s*주|작성|지어|만들어|짜\s*줘|짜\s*주|번역|옮겨|영어로|일본어로|중국어로|한국어로"  # 새로 써 달라는 말
+MAKES = WRITES + r"|코드|함수|프로그램|파이썬|자바스크립트|python|javascript|html|css|sql|json"  # 새로 쓰는 일(코딩 이야기 포함)
+def hello(q):
+    """인사뿐인 말이나 "넌 뭘 할 수 있어?" 같은 말인가. 이런 말에 도구를 내밀면 도구 이름을 늘어놓는다."""
+    q = str(q or "").strip().lower(); return bool(len(q) < 12 and re.search(r"^\W*(?:안녕|반가워|하이\b|hello\b|hi\b)", q) or len(q) < 40 and re.search(r"뭘\s*할\s*수|무엇을\s*할\s*수|뭐\s*할\s*수|(?:넌|너는|당신은)\s*(?:누구|뭐야|무엇)|자기\s*소개", q))
+KNOWS = r"누구|언제|어디|몇\s*년|어느\s*나라"  # 사실을 묻는 말. 코딩 낱말이 있어도 이렇게 물으면 자료를 찾는다(예: 파이썬을 만든 사람은 누구야?)
 WORKS = r"요약|간추|줄여|다듬|고쳐|바꿔\s*써|교정|맞춤법|분류|나눠|뽑아|추출|골라"  # 받은 글을 손보는 일
 SUMS = r"합계|총액|더하|더한|빼|곱|나누기|나누면|나눈|평균|퍼센트|할인|계산|\d\s*[-+*/×÷xX]\s*\d"  # 셈하라는 말
 ASKS = r"얼마|%|몇\s*(?:개|원|명|배)"  # 셈일 수도 있고 글에서 읽으면 되는 것일 수도 있는 말. 긴 글을 받았을 때는 셈으로 치지 않는다
@@ -1438,15 +1515,16 @@ def offer(q):
     q = str(q or "").strip(); has = given(q); head = re.split(r"\n\s*\n|[:：]\s+", q, 1)[0] if has else q; low = (head if len(head) >= 8 else q).lower()
     big = has and len(q) > 200; names = ["calc"] if re.search(r"\d", q) and (re.search(SUMS, low) or not big and re.search(ASKS, low)) else []
     if re.search(WHENS, low) and not (big or re.search(MAKES, low) or has and re.search(WORKS, low)): names += ["date_info", "date_add", "days_between"]  # 긴 글을 받았으면 날짜는 그 글에서 읽는다. 해 없는 날짜는 머리말에서 미리 풀어 준다(ahead)
-    if not has and not re.search(MAKES, low): names.append("search_docs")
+    if not has and not re.search(WRITES, low) and (not re.search(MAKES, low) or re.search(KNOWS, low)) and not hello(q): names.append("search_docs")
     return names
-def use_tool(name, args, c=None):
-    """두뇌가 부른 도구를 돌려 (두뇌에게 줄 결과, 화면에 보일 한 줄)을 돌려준다."""
+def use_tool(name, args, c=None, ask=""):
+    """두뇌가 부른 도구를 돌려 (두뇌에게 줄 결과, 화면에 보일 한 줄)을 돌려준다. ask는 사용자의 물음: 두뇌가 적은 낱말로 자료를 못 찾으면 물음 그대로 한 번 더 찾는다(두뇌가 낱말을 영어로 바꿔 적을 때가 있다)."""
     if name not in TOOLS: return "없는 도구", ""
     f, label, _ = TOOLS[name]
     try: a = json.loads(args or "{}"); out = f(**a, **({"c": c} if name == "search_docs" else {}))
     except ValueError as e: a, out = {}, str(e) if str(e).startswith("날짜") else "도구에 준 값을 읽지 못함"
     except Exception as e: a, out = {}, f"도구를 쓰지 못함: {type(e).__name__}"
+    if name == "search_docs" and out == "자료에 없음" and ask and ask != a.get("query"): out = search_docs(ask, c)
     seen = f"{a.get('expression')} = {out}" if name == "calc" and "expression" in a else ", ".join(dict.fromkeys(re.findall(r"^\[([^\]]+)\]", out, re.M))) or out if name == "search_docs" else out
     return out, f"[{label}] {seen}\n"
 def deltas(body):
@@ -1464,6 +1542,7 @@ def talk(messages):
     if "calc" in names or "date_info" in names: rule += " 계산과 날짜는 도구로 확인하고 도구 결과를 그대로 믿는다."
     if "search_docs" in names: rule += " 사실, 규정, 일정, 사람처럼 자료에 있을 만한 것을 물으면 자료 찾기 도구로 찾아 자료에 있는 사실로 답하고, 자료에 없으면 모른다고 한다. 인사나 설명처럼 도구가 필요 없는 말에는 도구 이름을 꺼내지 말고 바로 답한다."
     if not names: rule += " 사용자가 준 글과 시킨 일만 보고 바로 답한다."
+    if hello(q): rule += " 네 이름은 '스브르'이고, 인터넷 없이 이 컴퓨터에서 도는 AI 도우미다. 대화, 계산, 날짜 셈, 넣어 둔 자료와 위키백과에서 찾기, 요약, 번역, 간단한 코딩을 도울 수 있다. 한자는 쓰지 않는다."
     ms = [{"role": "system", "content": rule}] + past
     while True:
         body = {"model": model, "stream": True, "reasoning_effort": "none", "max_tokens": 800, "temperature": .1, "top_k": 50, "repeat_penalty": 1.1, "messages": ms}
@@ -1490,7 +1569,7 @@ def talk(messages):
             if key in got: out, seen = got[key], ""
             elif key[0] not in names: out, seen = "없는 도구", ""
             elif n >= cap: out, seen = "도구를 더 쓸 수 없음. 지금까지 받은 결과로 답할 것", ""
-            else: n += 1; out, seen = use_tool(key[0], t["function"]["arguments"], c); got[key] = out
+            else: n += 1; out, seen = use_tool(key[0], t["function"]["arguments"], c, q); got[key] = out
             ms.append({"role": "tool", "tool_call_id": t["id"], "content": out})
             if seen: yield seen
 def chat():

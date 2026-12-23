@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 11  # 패치를 낼 때마다 1씩 올린다
+VERSION = 12  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1363,23 +1363,23 @@ def calc(expression):
         return f"{v:,}"
     except ZeroDivisionError: return "0으로 나눌 수 없음"
     except Exception: return f"식을 읽지 못함. 숫자와 + - * / ( ) 만 써서 다시 적을 것: {expression}"
-def day(s):
+def aday(s):
     s = str(s).strip(); near = {"오늘": 0, "today": 0, "": 0, "내일": 1, "tomorrow": 1, "모레": 2, "어제": -1, "yesterday": -1}
     if s.lower() in near: return datetime.date.today() + datetime.timedelta(days=near[s.lower()])
     m = re.search(r"(\d{4})\D+(\d{1,2})\D+(\d{1,2})", s)
     if not m: raise ValueError(f"날짜를 읽지 못함. 2027-01-08 꼴로 적을 것: {s}")
     return datetime.date(int(m[1]), int(m[2]), int(m[3]))
-def show(d): return f"{d.isoformat()} {DAYS[d.weekday()]}요일"
-def date_info(date="오늘"): return show(day(date))
-def date_add(date="오늘", days=0): return show(day(date) + datetime.timedelta(days=int(days or 0)))
-def days_between(start="오늘", end="오늘"): a, b = day(start), day(end); return f"{show(a)}부터 {show(b)}까지 {(b - a).days}일"
+def dated(d): return f"{d.isoformat()} {DAYS[d.weekday()]}요일"
+def date_info(date="오늘"): return dated(aday(date))
+def date_add(date="오늘", days=0): return dated(aday(date) + datetime.timedelta(days=int(days or 0)))
+def days_between(start="오늘", end="오늘"): a, b = aday(start), aday(end); return f"{dated(a)}부터 {dated(b)}까지 {(b - a).days}일"
 def docs(c=None):
     """자료 폴더. 설정의 docs가 없으면 svr 폴더의 '자료'."""
     p = (load(CONF, {}) if c is None else c).get("docs"); return Path(p) if isinstance(p, str) and p else HOME / "자료"
 def doc_files(root):
     try: root = root.resolve(); return [f for f in sorted(root.rglob("*")) if f.suffix.lower() in (".txt", ".md") and f.is_file() and root in f.resolve().parents]
     except OSError: return []
-def grams(s):
+def bits(s):
     """찾을 낱말 조각: 한글 낱말은 두 글자씩, 영문·숫자 낱말은 통째로."""
     out = set()
     for w in re.findall(r"[0-9a-z]+|[가-힣]+", str(s).lower()): out |= {w} if w[0] < "가" else {w[i:i + 2] for i in range(len(w) - 1)} or {w}
@@ -1399,7 +1399,7 @@ def pieces(f, size):
     if buf: yield buf
 def search_docs(query, c=None):
     """자료 폴더의 글(.txt, .md)에서 물음과 낱말이 가장 많이 겹치는 토막을 찾아 준다."""
-    c = load(CONF, {}) if c is None else c; q, top, size, best = grams(query), knob("doc_parts", c), knob("doc_chars", c), []
+    c = load(CONF, {}) if c is None else c; q, top, size, best = bits(query), knob("doc_parts", c), knob("doc_chars", c), []
     for f in doc_files(docs(c)):
         try:
             for p in pieces(f, size):
@@ -1407,13 +1407,13 @@ def search_docs(query, c=None):
                 if n and (len(best) < top or n > best[-1][0]): best.append((n, f.name, p)); best.sort(key=lambda o: -o[0]); del best[top:]
         except OSError: continue
     return "\n".join(f"[{n}] {p}" for _, n, p in best) or ("자료에 없음" if q else "찾을 낱말이 없음")
-def fn(name, about, **args): return {"type": "function", "function": {"name": name, "description": about, "parameters": {"type": "object", "properties": {k: {"type": "integer" if k == "days" else "string", "description": v} for k, v in args.items()}, "required": list(args)}}}
-TOOLS = {"calc": (calc, "계산기", fn("calc", "숫자 계산을 정확히 한다. 덧셈, 뺄셈, 곱셈, 나눗셈, 퍼센트. 암산하지 말고 꼭 이것을 쓴다.", expression="계산식. 예: 23000*20+58000*4")),
-    "date_info": (date_info, "달력", fn("date_info", "어떤 날짜가 무슨 요일인지 알려 준다.", date="날짜. 예: 2027-01-08 또는 오늘")),
-    "date_add": (date_add, "달력", fn("date_add", '어떤 날짜에서 며칠 뒤(또는 며칠 전)가 몇 월 며칠 무슨 요일인지 알려 준다. "100일 뒤", "3주 전" 같은 물음에 쓴다.', date="기준 날짜. 예: 오늘 또는 2027-01-08", days="더할 날 수. 뒤면 양수, 전이면 음수. 예: 100")),
-    "days_between": (days_between, "달력", fn("days_between", "두 날짜 사이가 며칠인지 센다.", start="시작 날짜. 예: 오늘", end="끝 날짜. 예: 2027-01-08")),
-    "search_docs": (search_docs, "자료 찾기", fn("search_docs", "사용자의 자료 폴더에서 관련 글을 찾아 준다. 사실, 규정, 일정, 사람, 지식을 물으면 지어내지 말고 꼭 이것으로 찾는다.", query="찾을 낱말들. 예: 환불 규정"))}
-SEEN = r"(?m)^\[(?:" + "|".join(dict.fromkeys(t[1] for t in TOOLS.values())) + r")\][^\n]*\n?"
+def tooldef(name, about, **args): return {"type": "function", "function": {"name": name, "description": about, "parameters": {"type": "object", "properties": {k: {"type": "integer" if k == "days" else "string", "description": v} for k, v in args.items()}, "required": list(args)}}}
+TOOLS = {"calc": (calc, "계산기", tooldef("calc", "숫자 계산을 정확히 한다. 덧셈, 뺄셈, 곱셈, 나눗셈, 퍼센트. 암산하지 말고 꼭 이것을 쓴다.", expression="계산식. 예: 23000*20+58000*4")),
+    "date_info": (date_info, "달력", tooldef("date_info", "어떤 날짜가 무슨 요일인지 알려 준다.", date="날짜. 예: 2027-01-08 또는 오늘")),
+    "date_add": (date_add, "달력", tooldef("date_add", '어떤 날짜에서 며칠 뒤(또는 며칠 전)가 몇 월 며칠 무슨 요일인지 알려 준다. "100일 뒤", "3주 전" 같은 물음에 쓴다.', date="기준 날짜. 예: 오늘 또는 2027-01-08", days="더할 날 수. 뒤면 양수, 전이면 음수. 예: 100")),
+    "days_between": (days_between, "달력", tooldef("days_between", "두 날짜 사이가 며칠인지 센다.", start="시작 날짜. 예: 오늘", end="끝 날짜. 예: 2027-01-08")),
+    "search_docs": (search_docs, "자료 찾기", tooldef("search_docs", "사용자의 자료 폴더에서 관련 글을 찾아 준다. 사실, 규정, 일정, 사람, 지식을 물으면 지어내지 말고 꼭 이것으로 찾는다.", query="찾을 낱말들. 예: 환불 규정"))}
+USED = r"(?m)^\[(?:" + "|".join(dict.fromkeys(t[1] for t in TOOLS.values())) + r")\][^\n]*\n?"
 def use_tool(name, args, c=None):
     """두뇌가 부른 도구를 돌려 (두뇌에게 줄 결과, 화면에 보일 한 줄)을 돌려준다."""
     if name not in TOOLS: return "없는 도구", ""
@@ -1423,7 +1423,7 @@ def use_tool(name, args, c=None):
     except Exception as e: a, out = {}, f"도구를 쓰지 못함: {type(e).__name__}"
     seen = f"{a.get('expression')} = {out}" if name == "calc" and "expression" in a else ", ".join(dict.fromkeys(re.findall(r"^\[([^\]]+)\]", out, re.M))) or out if name == "search_docs" else out
     return out, f"[{label}] {seen}\n"
-def stream(body):
+def deltas(body):
     rq = urllib.request.Request(URL + "/chat/completions", json.dumps(body).encode(), head())
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=900) as r:
         for l in r:
@@ -1432,14 +1432,14 @@ def stream(body):
 def talk(messages):
     """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다."""
     model, c, n = brain(chat=True), load(CONF, {}), 0; tools = [t[2] for t in TOOLS.values()]
-    past = [{**m, "content": re.sub(SEEN, "", str(m.get("content") or ""))} if m.get("role") == "assistant" else m for m in messages[-6:]]  # 화면에 보인 '쓴 도구' 줄은 빼고 넘긴다. 두면 두뇌가 도구를 쓰지 않고 그 줄을 흉내 낸다
-    ms = [{"role": "system", "content": f"한국어로 짧고 분명하게 답한다. 모르면 모른다고 한다. 오늘은 {show(datetime.date.today())}이다. 계산, 날짜, 자료에 있는 사실은 도구로 확인하고 도구 결과를 그대로 믿는다. 자료에 없으면 모른다고 한다. 인사나 설명처럼 도구가 필요 없는 말에는 바로 답한다."}] + past
+    past = [{**m, "content": re.sub(USED, "", str(m.get("content") or ""))} if m.get("role") == "assistant" else m for m in messages[-6:]]  # 화면에 보인 '쓴 도구' 줄은 빼고 넘긴다. 두면 두뇌가 도구를 쓰지 않고 그 줄을 흉내 낸다
+    ms = [{"role": "system", "content": f"한국어로 짧고 분명하게 답한다. 모르면 모른다고 한다. 오늘은 {dated(datetime.date.today())}이다. 계산, 날짜, 자료에 있는 사실은 도구로 확인하고 도구 결과를 그대로 믿는다. 자료에 없으면 모른다고 한다. 인사나 설명처럼 도구가 필요 없는 말에는 바로 답한다."}] + past
     while True:
         body = {"model": model, "stream": True, "reasoning_effort": "none", "max_tokens": 800, "temperature": .1, "top_k": 50, "repeat_penalty": 1.1, "messages": ms}
         if tools and n < knob("tool_rounds", c): body["tools"] = tools
         calls, text = {}, ""
         try:
-            for d in stream(body):
+            for d in deltas(body):
                 for t in d.get("tool_calls") or []:
                     k = calls.setdefault(t.get("index", 0), {"id": "", "name": "", "args": ""}); f = t.get("function") or {}
                     k["id"], k["name"] = t.get("id") or k["id"], f.get("name") or k["name"]; k["args"] += f.get("arguments") or ""

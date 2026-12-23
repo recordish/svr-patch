@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 5  # 패치를 낼 때마다 1씩 올린다
+VERSION = 6  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1003,6 +1003,10 @@ def idle_seconds():
         return ((ctypes.windll.kernel32.GetTickCount() - x.t) & 0xFFFFFFFF) / 1000 if ctypes.windll.user32.GetLastInputInfo(ctypes.byref(x)) else None
     except Exception: return None
 IDLE, BACK, DAILY = 600, 30, 60  # 10분 안 쓰면 시작, 30초 안에 쓰면 멈춤, 하루 최대 60분
+def daily(c=None):
+    """하루에 자동 연습할 분. 설정 daily로 바꾸고, 0이면 제한이 없다. 이상한 값이면 60분."""
+    d = (load(CONF, {}) if c is None else c).get("daily", DAILY)
+    return d if type(d) in (int, float) and 0 <= d <= 1440 else DAILY
 def shell(*a):
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", *a], capture_output=True, timeout=60, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)); return r.returncode, r.stdout.decode("utf-8", "replace").strip()
 # 안전 검사 파일. svr 폴더에 check.ps1이 없으면 이것을 써 넣는다(있으면 건드리지 않는다)
@@ -1106,7 +1110,7 @@ def watcher():
         time.sleep(5); i = idle_seconds(); c = load(CONF, {}); day = time.strftime("%Y-%m-%d"); used = c.get("used", 0) if c.get("day") == day else 0
         if auto and not running(): auto = False; halt.set(); JOB["gentle"] = False; setconf(busy=False, day=day, used=used + (time.time() - start) / 60); continue
         if auto and (i is None or i < BACK or not c.get("auto", False)) and not STOP.is_set(): STOP.set(); say("컴퓨터를 쓰셔서 연습을 멈춥니다."); continue
-        if not auto and i is not None and i >= IDLE and c.get("auto", False) and used < DAILY and not running() and time.time() - tried > 300 and ready():
+        if not auto and i is not None and i >= IDLE and c.get("auto", False) and (not daily(c) or used < daily(c)) and not running() and time.time() - tried > 300 and ready():
             tried = time.time(); why = safety(True)
             if why: say(f"안전 검사에서 이상이 보여 자동 연습을 시작하지 않습니다: {why}"); continue
             setconf(busy=True); JOB["gentle"] = True
@@ -1213,7 +1217,7 @@ nav button{flex:1;background:none;color:#fff;border-radius:0;border-bottom:4px s
 main{max-width:680px;margin:auto;padding:18px 16px 40px}section[hidden],[hidden]{display:none!important}h2{font-size:21px;margin:22px 0 8px}p{margin:4px 0 12px}
 button{font:inherit;min-height:50px;border:0;border-radius:10px;background:var(--box);color:var(--ink);padding:8px 12px;cursor:pointer}button.go{background:#c70d4d;color:#fff;font-weight:700;width:100%}button:disabled{opacity:.45}:focus-visible{outline:3px solid var(--a);outline-offset:2px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}.grid button{min-height:64px;font-weight:700}
-label{display:block;margin-bottom:12px;font-weight:700}input,textarea{font:inherit;font-weight:400;width:100%;padding:11px;border:2px solid var(--box);border-radius:10px;background:var(--bg);color:var(--ink);margin-top:4px}textarea{min-height:110px}
+label{display:block;margin-bottom:12px;font-weight:700}input,textarea,select{font:inherit;font-weight:400;width:100%;padding:11px;border:2px solid var(--box);border-radius:10px;background:var(--bg);color:var(--ink);margin-top:4px}textarea{min-height:110px}
 output{display:block;font-size:24px;font-weight:700;color:var(--a);margin:14px 0;white-space:pre-wrap}#log{background:var(--box);border-radius:10px;padding:12px;height:300px;overflow:auto;white-space:pre-wrap;font-size:15px;margin:12px 0}
 .ck{display:flex;gap:10px;align-items:center}.ck input{width:24px;height:24px;margin:0;flex:none}pre{white-space:pre-wrap;margin:0 0 10px;font-size:15px}#pr .row button,#ms button{background:var(--bg)}#msgs>button{margin:0 0 14px}.row{display:flex;gap:10px}.row>*{flex:1}.m{background:var(--box);border-radius:10px;padding:10px 12px;margin:0 0 10px;white-space:pre-wrap}.m.me{background:#0b1f4b;color:#fff;margin-left:15%}small{font-size:14px;display:block}
 </style></head><body><header><h1>SVR(스브르)</h1><nav role="tablist"><button role="tab" data-t="tools">도구</button><button role="tab" data-t="work">코딩</button><button role="tab" data-t="chat">대화</button><button role="tab" data-t="grow">발전</button></nav></header><main>
@@ -1222,7 +1226,7 @@ output{display:block;font-size:24px;font-weight:700;color:var(--a);margin:14px 0
 <section id="work" hidden><div class="row"><button class="go" id="start">20분 코딩 시작</button><button id="stop">멈춤</button></div><small>멈춤은 지금 생각이 끝난 뒤에 됩니다. 충전기를 꽂고 쓰세요.</small><div id="log"></div><h2>할 일 추가</h2>
 <form id="af"><label>이름<input id="at" placeholder="예: 할인 가격" maxlength="30"></label><label>무엇을 하나요<textarea id="ad" placeholder="예: 가격과 할인율(%)을 받아 할인된 가격을 정수로 돌려준다"></textarea></label><label>예시 4개 이상(한 줄에 하나, 입력 => 답)<textarea id="ae" placeholder="10000, 20 => 8000&#10;5000, 0 => 5000&#10;글자는 따옴표로: '가나' => 2"></textarea></label><button class="go">추가</button></form><p id="am" role="status"></p></section>
 <section id="chat" hidden><div id="msgs"></div><form id="cf"><label>질문<textarea id="q"></textarea></label><button class="go" id="send">보내기</button></form><small>코딩용 모델이라 틀린 말을 할 수 있습니다. 의료·대피 정보는 공식 자료로 확인하세요.</small></section>
-<section id="grow" hidden><p id="gs"></p><label class="ck"><input type="checkbox" id="auto"> 컴퓨터를 10분 넘게 안 쓰면 스스로 연습</label><small id="an"></small><label class="ck"><input type="checkbox" id="quiet"> 조용히 연습: 코어를 절반만 써서 팬 소리를 줄임</label>
+<section id="grow" hidden><p id="gs"></p><label class="ck"><input type="checkbox" id="auto"> 컴퓨터를 10분 넘게 안 쓰면 스스로 연습</label><small id="an"></small><label class="ck"><input type="checkbox" id="quiet"> 조용히 연습: 코어를 절반만 써서 팬 소리를 줄임</label><label>하루에 스스로 연습할 시간<select id="daily"><option value="60">1시간</option><option value="120">2시간</option><option value="240">4시간</option><option value="480">8시간</option><option value="0">제한 없음</option></select></label>
 <h2>확인을 기다리는 연습용 도구</h2><small>AI가 만들었거나 다른 PC에서 온 것이라 틀릴 수 있습니다. 예시의 답이 맞는지 보고 올려 주세요.</small><div id="pr"></div>
 <h2>다른 PC와 나누기</h2><small>모든 PC에서 같은 공유 폴더(구글 드라이브 같은 동기화 폴더나 USB)를 정하면 배운 것을 svr이 켜져 있는 동안 10분마다 주고받습니다. 아래 목록만 나가고 질문·대화는 나가지 않습니다.</small><form id="sf"><label>공유 폴더<input id="sd" placeholder="예: G:\내 드라이브\svr"></label><button class="go">이 폴더로 나누기</button></form><p id="sm" role="status"></p><div class="row"><button id="sy">지금 나누기</button><button id="so">나누기 끄기</button></div><div id="si"></div>
 <h2>새 판</h2><p id="pv" role="status"></p><div class="row"><button id="pc">새 판 확인</button><button id="pb">이전 판으로</button></div>
@@ -1233,7 +1237,7 @@ let S={tasks:[]},cur=null,talk=[],busy=false;const el=(t,x,c)=>{const e=document
 const tab=t=>{for(const s of ['tools','work','chat','grow'])$(s).hidden=s!==t;document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));if(t==='grow')grow()};
 async function act(u,b){const r=await(await post(u,b)).json();if(r.msg)$('gs').textContent=r.msg;await grow(!!r.msg);load()}
 async function grow(keep){const g=await(await fetch('/grow')).json(),s=g.scores;if(keep!==true)$('gs').textContent=s.length?`실력 시험: 처음 ${s[0].good}/${s[0].total}, 지금 ${s.at(-1).good}/${s.at(-1).total} (${s.length}번 봄). 채택한 요령 ${g.tips}개.`:'아직 실력 시험을 보지 않았습니다. 연습을 시작하면 먼저 봅니다.';
- $('auto').checked=g.auto;$('quiet').checked=g.quiet;$('an').textContent=g.idle?`오늘 ${Math.round(g.used)}분 연습함(하루 최대 ${g.daily}분). 이 창이 켜져 있을 때만 합니다.`:'이 기기에서는 자동 연습을 쓸 수 없습니다. 코딩 탭에서 시작을 누르세요.';$('card').value=g.card;
+ $('auto').checked=g.auto;$('quiet').checked=g.quiet;if(document.activeElement!==$('daily'))$('daily').value=String(g.daily);$('an').textContent=g.idle?`오늘 ${Math.round(g.used)}분 연습함(${g.daily?'하루 최대 '+g.daily+'분':'하루 제한 없음'}). 이 창이 켜져 있을 때만 합니다.`:'이 기기에서는 자동 연습을 쓸 수 없습니다. 코딩 탭에서 시작을 누르세요.';$('card').value=g.card;
  $('pr').replaceChildren(...(g.practice.length?g.practice.map(x=>{const d=el('div','','m');d.append(el('b',x.title+(x.from?' ('+x.from+'에서 옴)':'')),el('p',x.desc),el('pre',x.cases.slice(0,4).map(c=>c[0].map(v=>JSON.stringify(v)).join(', ')+' → '+JSON.stringify(c[1])).join('\n')));const r=el('div','','row'),y=el('button','맞아요, 올리기'),n=el('button','버리기');y.onclick=()=>act('/accept',{name:x.id,ok:true});n.onclick=()=>act('/accept',{name:x.id,ok:false});r.append(y,n);d.append(r);return d}):[el('p','없습니다.')]));
  $('pv').textContent=`지금 ${g.version}판`+(g.got?`, ${g.got}판을 받아 둠(껐다 켜면 바뀜)`:'');$('pb').hidden=!g.prev;if(!$('sm').textContent&&g.synced)$('sm').textContent='마지막으로 나눈 때: '+g.synced;
  if(document.activeElement!==$('sd'))$('sd').value=g.share||g.guess;$('sy').disabled=$('so').disabled=!g.share;
@@ -1242,7 +1246,7 @@ async function grow(keep){const g=await(await fetch('/grow')).json(),s=g.scores;
 async function share(u,b){$('sm').textContent='나누는 중';const r=await(await post(u,b)).json();$('sm').textContent=r.msg;await grow(true);load()}
 $('sf').onsubmit=e=>{e.preventDefault();const d=$('sd').value.trim();if(d)share('/share',{dir:d});else $('sm').textContent='폴더 경로를 적어 주세요.'};$('sy').onclick=()=>share('/share',{});$('so').onclick=()=>share('/share',{dir:''});
 for(const [i,u] of [['pc','/patch'],['pb','/rollback']])$(i).onclick=async()=>{$('pv').textContent='확인하는 중';const r=await(await post(u)).json();await grow(true);$('pv').textContent=r.msg};
-$('auto').onchange=()=>post('/auto',{on:$('auto').checked});$('quiet').onchange=()=>post('/quiet',{on:$('quiet').checked});
+$('auto').onchange=()=>post('/auto',{on:$('auto').checked});$('quiet').onchange=()=>post('/quiet',{on:$('quiet').checked});$('daily').onchange=async()=>{await post('/daily',{min:+$('daily').value});grow(true)};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('card').value);$('copy').textContent='복사됨'}catch(e){$('card').select();$('copy').textContent='글이 선택됐습니다'}setTimeout(()=>$('copy').textContent='복사',2000)};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.t));tab('tools');
 async function load(){try{S=await(await fetch('/state')).json()}catch(e){$('log').textContent='svr이 꺼져 있습니다. 다시 켜 주세요.';return}
@@ -1296,7 +1300,7 @@ class Web(BaseHTTPRequestHandler):
         if self.path == "/grow":
             try: card = report_card()
             except Halt as e: card = str(e)
-            c = load(CONF, {}); return self.send({"scores": load(SCORES, []), "tips": sum(x["on"] for x in load(LESSONS, [])), "auto": c.get("auto", False), "quiet": c.get("quiet", False), "idle": idle_seconds() is not None, "used": c.get("used", 0) if c.get("day") == time.strftime("%Y-%m-%d") else 0, "daily": DAILY,
+            c = load(CONF, {}); return self.send({"scores": load(SCORES, []), "tips": sum(x["on"] for x in load(LESSONS, [])), "auto": c.get("auto", False), "quiet": c.get("quiet", False), "idle": idle_seconds() is not None, "used": c.get("used", 0) if c.get("day") == time.strftime("%Y-%m-%d") else 0, "daily": daily(c),
                 "practice": [{k: v for k, v in x.items() if k != "code"} for x in load(PRACTICE, [])], "misses": [m["q"] for m in load(MISSES, [])], "card": card,
                 "share": c.get("share", ""), "guess": "" if c.get("share") else guess_share(), "synced": JOB.get("synced", ""), "version": VERSION, "got": JOB.get("got", 0), "prev": PREV.exists(), "items": [{"k": x["k"], "kind": x["kind"], "title": x["title"], "hide": x["k"] in c.get("hide", [])} for x in (shareable(load_tasks()) if TASKS.exists() else [])]})
         if self.path.startswith("/page/"):
@@ -1327,6 +1331,10 @@ class Web(BaseHTTPRequestHandler):
         if self.path == "/forget": forget(d.get("q")); return self.send({"ok": True})
         if self.path == "/auto": setconf(auto=bool(d.get("on"))); return self.send({"ok": True})
         if self.path == "/quiet": setconf(quiet=bool(d.get("on"))); return self.send({"ok": True})
+        if self.path == "/daily":
+            m = d.get("min"); ok = type(m) in (int, float) and 0 <= m <= 1440
+            if ok: setconf(daily=m)
+            return self.send({"ok": ok})
         if self.path in ("/share", "/hide", "/accept", "/patch", "/rollback") and running(): return self.send({"msg": "코딩이 끝난 뒤에 눌러 주세요."})
         if self.path == "/share": return self.send({"msg": set_share(str(d["dir"])) if "dir" in d else sync()})
         if self.path == "/patch": JOB.pop("net_ok", None); return self.send({"msg": "새 판을 받았습니다. svr을 껐다 켜면 바뀝니다." if patch() else "새 판이 없습니다."})

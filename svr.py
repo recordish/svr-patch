@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 33  # 패치를 낼 때마다 1씩 올린다
+VERSION = 34  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -2503,7 +2503,7 @@ h2{margin:22px 0 2px;font-size:15px;font-weight:600}#st,#pst{padding:0 0 4px;fon
 .who{flex:1;min-width:200px}.who b{display:block;font-weight:600}.who span{display:block;font-size:13px;color:var(--dim);word-break:break-all}
 .tag{font-size:12.5px;color:var(--dim);white-space:nowrap}.wait .tag{color:var(--ac)}.yes .tag{color:var(--ok)}.no .tag{color:var(--bad)}
 button{font:inherit;font-size:13.5px;font-weight:600;color:var(--bg);background:var(--tx);border:1px solid var(--tx);border-radius:9px;padding:6px 14px;cursor:pointer}button.ghost{background:none;color:var(--dim);border-color:var(--line);font-weight:400}button:focus-visible,a:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
-</style></head><body><div id="col"><header><h1>%NAME%</h1><span>관리</span><a href="/">← 대화로</a></header><h2>계정</h2><div id="st">불러오는 중…</div><div id="list"></div><h2>기록을 보내는 PC</h2><div id="pst">불러오는 중…</div><div id="pcs"></div><h2>화면 모드</h2><div class="u"><div class="who"><b>화면 색</b><span>대화 화면과 관리 화면, 모든 사용자에게 적용됩니다.</span></div><button id="td">다크</button><button id="tl">라이트</button></div><h2>성인 소설</h2><div class="u"><div class="who"><b>성인 독자를 위한 소설 허용</b><span>켜 두면(기본) 승인된 모든 계정이 따로 켜는 것 없이 성인 소설을 부탁할 수 있습니다. 성인 인증은 아직 없습니다. 미성년자와 실존 인물이 나오는 성인 소설은 쓰지 않고, 성인 소설을 쓴 대화는 클라우드 기록과 학습에 쓰지 않습니다. 끄면 평소처럼 답합니다.</span></div><button id="ao">켬</button><button id="ax">끔</button></div></div>
+</style></head><body><div id="col"><header><h1>%NAME%</h1><span>관리</span><a href="/">← 대화로</a></header><h2>계정</h2><div id="st">불러오는 중…</div><div id="list"></div><h2>기록을 보내는 PC</h2><div id="pst">불러오는 중…</div><div id="pcs"></div><h2>화면 모드</h2><div class="u"><div class="who"><b>화면 색</b><span>대화 화면과 관리 화면, 모든 사용자에게 적용됩니다.</span></div><button id="td">다크</button><button id="tl">라이트</button></div></div>
 <script>
 const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 async function set(id,ok){try{await fetch('/admin/set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,ok})})}catch(e){}load()}
@@ -2523,9 +2523,6 @@ async function pclist(){let r;try{const x=await fetch('/admin/devices');if(!x.ok
 function tdraw(m){$('td').className=m=='dark'?'':'ghost';$('tl').className=m=='light'?'':'ghost';document.documentElement.className=m;const t=n=>document.querySelector('meta[name="'+n+'"]');t('theme-color').content=m=='light'?'#faf9f5':'#262624';t('color-scheme').content=m}
 async function theme(m){try{const r=await fetch('/admin/theme',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:m})});if((await r.json()).ok)tdraw(m)}catch(e){}}
 $('td').onclick=()=>theme('dark');$('tl').onclick=()=>theme('light');tdraw('%THEME%');
-function adraw(on){$('ao').className=on?'':'ghost';$('ax').className=on?'ghost':''}
-async function adset(on){try{const r=await fetch('/admin/adult',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on})});if((await r.json()).ok)adraw(on)}catch(e){}}
-$('ao').onclick=()=>adset(true);$('ax').onclick=()=>adset(false);adraw('%ADULT%'=='1');
 load();pclist();setInterval(load,15000);setInterval(pclist,60000);
 </script></body></html>"""
 class Door(BaseHTTPRequestHandler):
@@ -2630,7 +2627,7 @@ class Door(BaseHTTPRequestHandler):
             if not u["admin"]: return self.send({}, code=403)
             if d.get("mode") not in ("dark", "light"): return self.send({"ok": False}, code=400)
             door_switch(theme=d["mode"]); return self.send({"ok": True, "theme": d["mode"]})
-        if self.path == "/admin/adult":  # 관리자만: 성인 소설을 허용하거나 막는다(기본은 허용. 성인 인증은 아직 없다)
+        if self.path == "/admin/adult":  # 관리자만: 성인 소설을 허용하거나 막는다(기본은 허용. 성인 인증은 아직 없다). 34판부터 관리 화면에 이 칸이 없다(사용자가 나중에 다시 넣는다고 함. 뺀 부분은 svr-setup의 later 폴더)
             if not u["admin"]: return self.send({}, code=403)
             if not isinstance(d.get("on"), bool): return self.send({"ok": False}, code=400)
             door_switch(adult=d["on"]); return self.send({"ok": True, "adult": d["on"]})

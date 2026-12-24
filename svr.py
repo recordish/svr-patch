@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 27  # 패치를 낼 때마다 1씩 올린다
+VERSION = 28  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1725,13 +1725,14 @@ TOOLS = {"calc": (calc, "계산기", tooldef("calc", "숫자 계산을 정확히
     "date_info": (date_info, "달력", tooldef("date_info", "어떤 날짜가 무슨 요일인지 알려 준다. 요일을 알고 싶은 바로 그 날짜를 넣는다.", date="요일을 알고 싶은 날짜. 예: 2027-01-08, 1월 8일, 오늘")),
     "date_add": (date_add, "달력", tooldef("date_add", '어떤 날짜에서 며칠 뒤(또는 며칠 전)가 몇 월 며칠 무슨 요일인지 알려 준다. "100일 뒤", "3주 전" 같은 물음에 쓴다.', date="기준 날짜. 예: 오늘 또는 2027-01-08", days="더할 날 수. 뒤면 양수, 전이면 음수. 예: 100")),
     "days_between": (days_between, "달력", tooldef("days_between", "두 날짜 사이가 며칠인지 센다.", start="시작 날짜. 예: 오늘", end="끝 날짜. 예: 2027-01-08")),
-    "search_docs": (search_docs, "자료 찾기", tooldef("search_docs", "사용자의 자료 폴더와 받아 둔 위키백과에서 관련 글을 찾아 준다. 사실, 규정, 일정, 사람, 지식을 물으면 지어내지 말고 꼭 이것으로 찾는다.", query="찾을 낱말들. 물음에 나온 말 그대로, 알고 싶은 것의 이름을 맨 앞에 적는다. 예: 환불 규정, 세종대왕 출생")),
+    "search_docs": (search_docs, "자료 찾기", tooldef("search_docs", "받아 둔 자료에서 관련 글을 찾아 준다. 사실, 규정, 일정, 사람, 지식을 물으면 지어내지 말고 꼭 이것으로 찾는다.", query="찾을 낱말들. 물음에 나온 말 그대로, 알고 싶은 것의 이름을 맨 앞에 적는다. 예: 환불 규정, 세종대왕 출생")),
     "save_note": (keep_note, "메모", tooldef("save_note", "사용자가 기억해 달라고 한 것을 적어 둔다. 다음 대화에서도 쓸 수 있다.", text="적어 둘 내용을 한 문장으로. 예: 사용자의 생일은 3월 2일이다")),
     "forget_note": (drop_note, "메모", tooldef("forget_note", "적어 둔 메모를 지운다.", text="지울 메모에 든 낱말. 예: 생일. 모두 지우려면 모두")),
     "search_chats": (find_chats, "지난 대화", tooldef("search_chats", "사용자와 전에 나눈 대화에서 찾는다. 지난번에, 전에 말한 것을 물으면 이것으로 찾는다.", query="찾을 낱말들. 예: 식당 이름"))}
 USED = r"(?m)^\[(?:" + "|".join(dict.fromkeys(t[1] for t in TOOLS.values())) + r")\][^\n]*\n?"
 WRITES = r"써\s*줘|써\s*주|작성|지어|만들어|짜\s*줘|짜\s*주|번역|옮겨|영어로|일본어로|중국어로|한국어로"  # 새로 써 달라는 말
 MAKES = WRITES + r"|코드|함수|프로그램|파이썬|자바스크립트|python|javascript|html|css|sql|json"  # 새로 쓰는 일(코딩 이야기 포함)
+CHATTER = r"\W*(?:[ㅋㅎㅠㅜㅇㄴㄱ]+|(?:나\s*|너무\s*|아\s*)*심심(?:해|하다|하네|한데)|(?:지금\s*|너\s*)?(?:뭐|모)\s*해|배고(?:파|프다)|졸려|피곤(?:해|하다)|힘들(?:어|다)|잘\s*자|고마워요?|감사(?:해요|합니다))\W*"  # 자료를 찾을 일이 없는 짧은 말(28판)
 def hello(q):
     """인사뿐인 말이나 "넌 뭘 할 수 있어?" 같은 말인가. 이런 말에 도구를 내밀면 도구 이름을 늘어놓는다."""
     q = str(q or "").strip().lower(); return bool(len(q) < 12 and re.search(r"^\W*(?:안녕|반가워|하이\b|hello\b|hi\b)", q) or len(q) < 40 and re.search(r"뭘\s*할\s*수|무엇을\s*할\s*수|뭐\s*할\s*수|(?:넌|너는|당신은)\s*(?:누구|뭐야|무엇)|자기\s*소개|(?:넌|너는|너의|네가|니가|당신)[^\n]{0,12}(?:도구|기능)|도구[^\n]{0,12}(?:쓸\s*수|사용할\s*수|가지고|가진|갖고)|(?:쓸\s*수|사용할\s*수|가진)[^\n]{0,8}도구", q))
@@ -1788,7 +1789,7 @@ def brain_name(c):
 def self_say(keys, c, out, q=""):
     """svr 자신과 실시간 정보를 묻는 말에 내놓는 답. 실제로 되어 있는 것만 적는다: 판이 바뀌어 사실이 달라지면 여기도 함께 고친다."""
     name = ((door_conf(c) or {}).get("name") or "SVR") if out else "SVR"; acct = account(c.get("_who")); wk = wiki_name(c); mdl = brain_name(c)
-    look = ("받아 둔 위키백과에서 찾기" if wk else "") if out else ("넣어 둔 자료와 받아 둔 위키백과에서 찾기" if wk else "넣어 둔 자료에서 찾기")
+    look = "" if out and not wk else "자료에서 찾기"
     can = ["대화", "계산", "날짜 셈"] + ([look] if look else []) + ["요약", "번역", "간단한 코딩", "기억해 달라는 것 적어 두기"] + (["지난 대화에서 찾기"] if acct else [])
     kept_at = DOORSET["where"][bool(cloud_conf())]; cite = "모르는 것은 모른다고 답하게 되어 있고, 자료에서 찾은 것은 어디서 찾았는지 함께 보여 줘요."
     t = {"can": f"제 이름은 {name}입니다. " + ("이 서비스를 운영하는 분의 컴퓨터에서" if out else "이 컴퓨터 안에서") + f" 도는 작은 AI 도우미예요. {', '.join(can)}를 도울 수 있어요. 쓰는 도구는 계산기, 달력, 자료 찾기, 메모" + (", 지난 대화 찾기" if acct else "") + "예요. 그림이나 파일은 다루지 못하고, 인터넷에서 새로 찾아보지도 못해요. 작은 AI라 틀릴 수 있으니 중요한 것은 꼭 확인해 주세요.",
@@ -1942,8 +1943,11 @@ def talk(messages, out=False, who=None, chat=None, adult=False):
     model, n, turns, got, found = brain(chat=True), 0, 0, {}, False; cap = knob("tool_rounds", c); c["_model"] = model
     said = slang(q) if len(str(q)) <= 300 else []; kind = memo_kind(q) if kept_file(c["_who"]) else ""; names = {"save": ["save_note"], "drop": ["forget_note"]}.get(kind) or ([] if kind == "ask" else offer(unslang(q, said), c["_who"]))
     if me: names = [x for x in names if x != "search_docs"]  # 자기 자신을 길게 물은 말: 자료에서 찾을 일이 아니다. 사실은 머리말로 알려 준다
+    bare = not kind and not re.search(r"[^\W_]", str(q))  # "?"처럼 글자가 하나도 없는 말: 찾을 것이 없으니 도구를 내밀지 않는다(내밀면 두뇌가 도구 소개를 한다. 28판)
+    if bare or re.fullmatch(CHATTER, str(q).strip().lower()): names = [x for x in names if x != "search_docs"] if not bare else []  # 짧은 잡담에도 자료 찾기를 내밀지 않는다(내밀면 "자료를 찾아 드릴까요"만 되풀이한다)
     tools = [TOOLS[x][2] for x in names]; days = ahead(q)
     fact = "search_docs" in names and "calc" not in names and not kind and facty(q) and not re.search(WHENS.replace("언제|", "") + r"|몇\s*시|시각|(?:지금|현재)\s*시간", str(q).lower()) and bool(wiki_file(c) or more_files(c))  # 사실을 묻는 말(셈이나 달력, 시계로 풀 것이 아니고, 찾을 자료가 있을 때만): svr가 먼저 자료를 찾아 준다
+    fact = fact or "search_docs" in names and not kind and len(str(q)) <= 20 and any(more_find(f, n0, lang, q, [], 1, 40) for f, n0, lang in more_files(c) if lang != "en")  # "뼈 개수"처럼 낱말만 적은 짧은 말도, 한국어 자료 파일에 제목이 맞는 문서가 있으면 svr가 먼저 찾아 준다(28판)
     mine = kept_pick(c["_who"], q, True) if kind == "ask" else kept_pick(c["_who"], q) if not kind and not given(q) and not hello(q) else []  # 기억해 달라고 한 것은 도구 없이 머리말로 알려 준다(작은 두뇌가 가장 덜 틀리는 길)
     kit = "계산기, 달력, 자료 찾기, 메모" + (", 지난 대화 찾기" if account(c["_who"]) else "")
     past = [{**m, "content": re.sub(r"(?m)^※[^\n]*\n?", "", re.sub(USED, "", str(m.get("content") or "")))} if m.get("role") == "assistant" else m for m in messages[-6:]]  # 화면에 보인 '쓴 도구' 줄과 svr가 붙인 알림(※) 줄은 빼고 넘긴다. 두면 두뇌가 도구를 쓰지 않고 그 줄을 흉내 낸다
@@ -1951,8 +1955,9 @@ def talk(messages, out=False, who=None, chat=None, adult=False):
     rule = f"한국어로 짧고 분명하게 답한다. 다른 언어로 써 달라는 글은 그 언어로 쓴다. 모르면 모른다고 한다. 오늘은 {dated(datetime.date.today())}이다. 해를 말하지 않은 날짜는 오늘 뒤에 처음 오는 그 날짜로 본다." + (f" 앞으로 오는 날이라면 {days}이다." if days else "")
     if re.search(r"몇\s*시|시각|(?:지금|현재)\s*시간", str(q)): rule += f" 지금 시각은 {time.strftime('%H시 %M분')}이다."  # 시각을 물으면 컴퓨터 시계를 알려 준다(두뇌는 시각을 지어낸다)
     if "calc" in names or "date_info" in names: rule += " 계산과 날짜는 도구로 확인하고 도구 결과를 그대로 믿는다."
-    if "search_docs" in names: rule += " 사실, 규정, 일정, 사람처럼 자료에 있을 만한 것을 물으면 자료 찾기 도구로 찾아 자료에 있는 사실로 답하고, 자료에 없으면 모른다고 한다. 인사나 설명처럼 도구가 필요 없는 말에는 도구 이름을 꺼내지 말고 바로 답한다. 지어내지 않는다: 자료에 없는 사람, 날짜, 숫자, 출처를 꾸며 내지 않고, 확실하지 않으면 모른다고 한다. 너 자신(이름, 만든 곳, 지키는 규칙)에 대해 이 머리말에 없는 것은 모른다고 한다." + (" 찾은 자료가 영어여도 답은 한국어로 한다." if any(o[2] == "en" for o in more_files(c)) else "")
-    if not names and kind != "ask": rule += " 사용자가 준 글과 시킨 일만 보고 바로 답한다."
+    if "search_docs" in names: rule += " 사실, 규정, 일정, 사람처럼 자료에 있을 만한 것을 물으면 자료 찾기 도구로 찾아 자료에 있는 사실로 답하고, 자료에 없으면 모른다고 한다. 인사나 설명처럼 도구가 필요 없는 말에는 도구 이름을 꺼내지 말고 바로 답한다. 지어내지 않는다: 자료에 없는 사람, 날짜, 숫자, 출처를 꾸며 내지 않고, 확실하지 않으면 모른다고 한다. 답에는 알아낸 내용만 적고, 어느 자료에서 찾았는지는 사용자가 출처를 물을 때만 말한다. 너 자신(이름, 만든 곳, 지키는 규칙)에 대해 이 머리말에 없는 것은 모른다고 한다." + (" 찾은 자료가 영어여도 답은 한국어로 한다." if any(o[2] == "en" for o in more_files(c)) else "")
+    if bare: rule += " 사용자가 글자 없이 부호만 보냈다. " + ("바로 앞의 네 답을 더 쉽게 다시 설명한다." if len(past) > 1 else "무엇을 도와줄지 한 문장으로 짧게 묻는다.")
+    elif not names and kind != "ask": rule += " 사용자가 준 글과 시킨 일만 보고 바로 답한다."
     if kind == "save": rule += " 사용자가 기억해 달라고 한 내용을 메모 도구에 한 문장으로 적고, 적어 두었다고 짧게 답한다."
     if kind == "drop": rule += " 지워 달라는 메모를 메모 지우기 도구로 지우고, 그 결과를 짧게 답한다."
     if "search_chats" in names: rule += " 전에 나눈 대화에 대해 물으면 지난 대화 찾기 도구로 찾아 그 내용으로 답하고, 없으면 찾지 못했다고 한다."
@@ -1960,7 +1965,7 @@ def talk(messages, out=False, who=None, chat=None, adult=False):
     elif kind == "ask": rule += " 사용자가 기억해 달라고 한 것은 아직 없다."
     if said: rule += " 줄임말 풀이: " + ", ".join(f"'{k}'는 '{v}'" for k, v in said) + "(이)라는 뜻이다. 그 뜻을 설명하지 말고, 그 뜻으로 알아듣고 바로 답한다(추천해 달라는 말이면 되묻지 말고 몇 가지를 추천한다)."
     if "도구" in str(q) and not hello(q): rule += f" 네가 쓰는 도구를 묻는 것이면 {kit}라고 답한다."
-    if hello(q): rule += " 네 이름은 '" + (((door_conf() or {}).get("name") or "SVR") if out else "SVR") + "'이고, 인터넷 없이 이 컴퓨터에서 도는 AI 도우미다. 대화, 계산, 날짜 셈, 넣어 둔 자료와 위키백과에서 찾기, 요약, 번역, 간단한 코딩, 기억해 달라는 것 적어 두기" + (", 지난 대화에서 찾기" if account(c["_who"]) else "") + f"를 도울 수 있다. 네가 쓰는 도구는 {kit}다. 한자는 쓰지 않는다. 너 자신에 대해 여기 적히지 않은 것은 지어내지 않는다."
+    if hello(q): rule += " 네 이름은 '" + (((door_conf() or {}).get("name") or "SVR") if out else "SVR") + "'이고, 인터넷 없이 이 컴퓨터에서 도는 AI 도우미다. 대화, 계산, 날짜 셈, 자료에서 찾기, 요약, 번역, 간단한 코딩, 기억해 달라는 것 적어 두기" + (", 지난 대화에서 찾기" if account(c["_who"]) else "") + f"를 도울 수 있다. 네가 쓰는 도구는 {kit}다. 한자는 쓰지 않는다. 너 자신에 대해 여기 적히지 않은 것은 지어내지 않는다."
     if me: rule += " 너 자신이나 실시간 정보를 묻는 말에는 다음 사실만 말하고, 여기에 없는 것은 모른다고 한다: " + " ".join(self_say(me, c, out).split())
     ms = [{"role": "system", "content": rule}] + past
     while True:
@@ -1997,7 +2002,7 @@ def talk(messages, out=False, who=None, chat=None, adult=False):
             elif key[0] not in names: out, seen = "없는 도구", ""
             elif n >= cap: out, seen = "도구를 더 쓸 수 없음. 지금까지 받은 결과로 답할 것", ""
             else: n += 1; out, seen = use_tool(key[0], t["function"]["arguments"], c, q); got[key] = out
-            found = found or key[0] == "search_docs" and out.startswith("["); ms.append({"role": "tool", "tool_call_id": t["id"], "content": out})
+            found = found or key[0] == "search_docs" and out.startswith("["); ms.append({"role": "tool", "tool_call_id": t["id"], "content": re.sub(r"(?m)^\[위키백과: ", "[자료: ", out)})  # 두뇌에는 자료의 이름을 감춘다: 보이면 답마다 "위키백과에 따르면"을 붙인다(화면의 한 줄에는 그대로 나온다)
             if seen: yield seen
         if fact and not found and all(t["function"]["name"] == "search_docs" for t in tc): yield NOFIND; return  # 사실을 물었는데 자료에 없다: 두뇌에 넘기면 지어낼 수 있어 여기서 모른다고 답한다
 def chat():
@@ -2309,8 +2314,8 @@ def door_switch(on=None, reset=False, **k):
         if isinstance(k.get(x), str): door_user(k[x], ok)
     return door_info()
 OUTPAGE = r"""<!DOCTYPE html><html lang="ko" class="%THEME%"><head><meta charset="utf-8"><title>%NAME%</title><meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content"><meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="%THEME%"><meta name="theme-color" content="%TBG%"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="manifest" href="/manifest.webmanifest"><style>
-:root{color-scheme:dark;--bg:#262624;--side:#1f1e1d;--tx:#f0eee6;--dim:#a6a39a;--line:#3f3e3a;--box:#30302e;--hi:#3a3936;--ac:#d97757;--bad:#f08a7c;--ok:#7fc494;--sh:0 4px 20px rgba(0,0,0,.25)}
-:root.light{color-scheme:light;--bg:#faf9f5;--side:#f0eee6;--tx:#1f1e1d;--dim:#73726c;--line:#e0ddd1;--box:#fff;--hi:#e8e6dc;--ac:#c96442;--bad:#b53333;--ok:#3c7a4a;--sh:0 4px 20px rgba(0,0,0,.07)}
+:root{color-scheme:dark;--bg:#262624;--side:#1f1e1d;--tx:#f0eee6;--dim:#a6a39a;--line:#3f3e3a;--box:#30302e;--hi:#3a3936;--ac:#8ec96d;--on:#1f1e1d;--bad:#f08a7c;--ok:#7fc494;--sh:0 4px 20px rgba(0,0,0,.25)}
+:root.light{color-scheme:light;--bg:#faf9f5;--side:#f0eee6;--tx:#1f1e1d;--dim:#73726c;--line:#e0ddd1;--box:#fff;--hi:#e8e6dc;--ac:#3d8526;--on:#fff;--bad:#b53333;--ok:#3c7a4a;--sh:0 4px 20px rgba(0,0,0,.07)}
 *{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg)}
 body{display:flex;color:var(--tx);font:16px/1.65 system-ui,-apple-system,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif}
 h1,#hello,#gh,.a em{font-family:ui-serif,Georgia,Cambria,"Times New Roman",Times,serif}.hide{display:none!important}
@@ -2329,9 +2334,9 @@ header{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 16px
 #dock{width:100%;max-width:780px;margin:0 auto;padding:0 14px 10px}.box{display:block;background:var(--box);border:1px solid var(--line);border-radius:20px;padding:13px 12px 10px 17px;box-shadow:var(--sh);cursor:text}.box:focus-within{border-color:var(--dim)}
 textarea{display:block;width:100%;font:inherit;color:var(--tx);background:none;border:0;outline:0;padding:1px 0;resize:none}::placeholder{color:var(--dim)}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;min-height:34px}#info{font-size:12.5px;color:var(--dim)}
-#go{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:10px;background:var(--ac);color:#fff;transition:opacity .15s}#go:disabled{opacity:.4;cursor:default}#go svg{width:18px;height:18px}#go .s,#go.stop .a{display:none}#go.stop .s{display:block}
+#go{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:10px;background:var(--ac);color:var(--on);transition:opacity .15s}#go:disabled{opacity:.4;cursor:default}#go svg{width:18px;height:18px}#go .s,#go.stop .a{display:none}#go.stop .s{display:block}
 #foot{padding-top:8px;text-align:center;font-size:12px;color:var(--dim)}aside{width:288px;flex:none;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line)}
-.sh{padding:12px 12px 6px}#new{width:100%;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;font-size:14.5px}#new:hover{background:var(--hi)}#new i{width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--ac);color:#fff;font-style:normal;font-size:17px;line-height:1}
+.sh{padding:12px 12px 6px}#new{width:100%;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;font-size:14.5px}#new:hover{background:var(--hi)}#new i{width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--ac);color:var(--on);font-style:normal;font-size:17px;line-height:1}
 .cap{padding:10px 22px 4px;font-size:12px;color:var(--dim)}#list{flex:1;min-height:0;overflow-y:auto;padding:0 12px 8px}
 .c{display:flex;align-items:center;border-radius:8px}.c:hover,.c.on{background:var(--hi)}.c button{padding:7px 10px;color:var(--dim)}.c .t{flex:1;min-width:0;text-align:left;color:var(--tx);font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .c .x{visibility:hidden;font-size:13px}.c:hover .x,.c.on .x,.c .x[data-y]{visibility:visible}.c .x[data-y]{color:var(--bad)}.e{padding:8px 10px;font-size:13px;color:var(--dim)}
@@ -2385,8 +2390,8 @@ $('go').onclick=e=>{e.preventDefault();busy?ctl&&ctl.abort():ask()};$('new').onc
 $('q').onkeydown=e=>{sh=e.shiftKey};$('q').addEventListener('beforeinput',e=>{if(e.inputType==='insertLineBreak'&&!sh){e.preventDefault();ask()}});$('q').oninput=e=>{if(e.inputType==='insertLineBreak'&&!sh&&!$('q').value.trim())$('q').value='';grow()};hi();salute();boot();
 </script></body></html>"""
 ADMINPAGE = r"""<!DOCTYPE html><html lang="ko" class="%THEME%"><head><meta charset="utf-8"><title>%NAME% 관리</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="%THEME%"><meta name="theme-color" content="%TBG%"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><style>
-:root{color-scheme:dark;--bg:#262624;--tx:#f0eee6;--dim:#a6a39a;--line:#3f3e3a;--box:#30302e;--ac:#d97757;--bad:#f08a7c;--ok:#7fc494}
-:root.light{color-scheme:light;--bg:#faf9f5;--tx:#1f1e1d;--dim:#73726c;--line:#e0ddd1;--box:#fff;--ac:#c96442;--bad:#b53333;--ok:#3c7a4a}
+:root{color-scheme:dark;--bg:#262624;--tx:#f0eee6;--dim:#a6a39a;--line:#3f3e3a;--box:#30302e;--ac:#8ec96d;--on:#1f1e1d;--bad:#f08a7c;--ok:#7fc494}
+:root.light{color-scheme:light;--bg:#faf9f5;--tx:#1f1e1d;--dim:#73726c;--line:#e0ddd1;--box:#fff;--ac:#3d8526;--on:#fff;--bad:#b53333;--ok:#3c7a4a}
 *{box-sizing:border-box}html,body{margin:0;background:var(--bg)}
 body{color:var(--tx);font:16px/1.65 system-ui,-apple-system,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif}
 #col{max-width:780px;margin:0 auto;padding:0 16px 40px}header{display:flex;align-items:baseline;gap:10px;padding:18px 0 14px}h1{margin:0;font:500 22px/1.3 ui-serif,Georgia,Cambria,"Times New Roman",Times,serif;white-space:nowrap}header span{font-size:13px;color:var(--dim)}header a{margin-left:auto;font-size:13.5px;color:var(--dim)}

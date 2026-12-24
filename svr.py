@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 18  # 패치를 낼 때마다 1씩 올린다
+VERSION = 19  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1355,7 +1355,7 @@ def undo():
 # 대화 도구: 읽고 셈하기만 한다. 파일을 고치거나 프로그램을 돌리거나 인터넷에 나가지 않는다.
 OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow, ast.USub: operator.neg, ast.UAdd: operator.pos}
 FNS, DAYS = {"round": round, "abs": abs, "min": min, "max": max, "sqrt": math.sqrt}, "월화수목금토일"
-TOOLSET = {"tool_rounds": 3, "doc_parts": 3, "doc_chars": 600, "wiki_chars": 800, "notes": 50, "note_chars": 200, "chat_parts": 3, "chat_chars": 300}  # 한 답에 도구를 부르는 횟수(같은 것을 또 부르면 세지 않고 앞의 결과를 준다), 자료에서 가져오는 토막 수, 토막 길이(글자), 위키백과 토막 길이(글자). 설정 파일의 같은 이름 칸이 있으면 그 값을 쓴다
+TOOLSET = {"tool_rounds": 3, "doc_parts": 3, "doc_chars": 600, "wiki_chars": 800, "notes": 50, "note_chars": 200, "chat_parts": 3, "chat_chars": 300, "more_parts": 2, "self_chars": 80}  # (끝의 둘: 더 받아 둔 자료 파일에서 가져오는 토막 수, 자기 자신을 묻는 말에 svr가 직접 답하는 물음 길이) 한 답에 도구를 부르는 횟수(같은 것을 또 부르면 세지 않고 앞의 결과를 준다), 자료에서 가져오는 토막 수, 토막 길이(글자), 위키백과 토막 길이(글자). 설정 파일의 같은 이름 칸이 있으면 그 값을 쓴다
 def knob(k, c=None): v = (load(CONF, {}) if c is None else c).get(k); return v if type(v) is int and v > 0 else TOOLSET[k]
 def calc(expression):
     """식을 파이썬으로 돌리지 않고, 숫자와 사칙연산·괄호·몇 가지 함수만 직접 읽어 셈한다."""
@@ -1413,20 +1413,26 @@ def pieces(f, size):
             if not line and len(buf) >= size // 3: yield buf; buf = ""
     if buf: yield buf
 def search_docs(query, c=None):
-    """자료 폴더의 글(.txt, .md)에서 물음과 낱말이 가장 많이 겹치는 토막을 찾아 준다."""
+    """자료 폴더의 글(.txt, .md)에서 물음과 낱말이 가장 많이 겹치는 토막을 찾아 준다. 받아 둔 위키백과와 더 받아 둔 자료 파일에서도 찾고, 영어로 된 글은 물음을 영어 낱말로 바꿔 찾는다."""
     c = load(CONF, {}) if c is None else c; q, top, size, best = bits(query), knob("doc_parts", c), knob("doc_chars", c), []
-    for f in ([] if c.get("_out") else doc_files(docs(c))):  # 바깥 문으로 온 물음에는 자료 폴더의 글을 내주지 않는다(위키백과만)
+    wk = wiki_file(c) if q else None; more = more_files(c) if q else []; fs = [] if c.get("_out") else doc_files(docs(c))  # 바깥 문으로 온 물음에는 자료 폴더의 글을 내주지 않는다(위키백과와 더 받아 둔 자료 파일만)
+    en = en_terms(query, c, wk, any(o[2] == "en" for o in more)) if q and (fs or more) else []; q = q | bits(" ".join(en))  # 영어로 된 글도 걸리게 물음의 낱말을 영어로 바꿔 더한다
+    for f in fs:
         try:
             for p in pieces(f, size):
                 x = (f.stem + " " + p).lower(); flat = re.sub(r"\s+", "", x); words = set(re.findall(r"[0-9a-z]+", x)); n = sum((g in words) if g[0] < "가" else (g in flat) for g in q)
                 if n and (len(best) < top or n > best[-1][0]): best.append((n, f.name, p)); best.sort(key=lambda o: -o[0]); del best[top:]
         except OSError: continue
-    wk = wiki_file(c) if q else None
+    res = None
     if wk:  # 받아 둔 위키백과가 있으면: 자료 폴더에서 물음의 낱말(끝말을 뗀 것)과 가장 많이 겹치는 토막 하나와, 낱말 조각이 둘 넘게(3분의 1 넘게) 겹치는 토막을 먼저 두고, 남는 자리(적어도 하나)를 위키백과로 채운다. 자료 폴더에서 찾은 것이 있으면 위키백과에서는 제목이 맞는 문서만 더한다
-        key = bits(" ".join(min(f, key=len) for f in wiki_words(query))); hits = sorted(((sum(g in re.sub(r"\s+", "", (o[1] + o[2]).lower()) for g in key), o) for o in best), key=lambda x: -x[0])
-        near = [o for i, (m, o) in enumerate(hits) if m >= (1 if i == 0 else max(2, len(key) // 3))][:max(top - 1, 1)]; more = search_wiki(wk, query, top - len(near), knob("wiki_chars", c), not near)
-        if near or more: return "\n".join([f"[{n}] {p}" for _, n, p in near] + more)
-    return "\n".join(f"[{n}] {p}" for _, n, p in best) or ("자료에 없음" if q else "찾을 낱말이 없음")
+        key = bits(" ".join([min(f, key=len) for f in wiki_words(query)] + en)); hits = sorted(((sum(g in re.sub(r"\s+", "", (o[1] + o[2]).lower()) for g in key), o) for o in best), key=lambda x: -x[0])
+        near = [o for i, (m, o) in enumerate(hits) if m >= (1 if i == 0 else max(2, len(key) // 3))][:max(top - 1, 1)]; wiki = search_wiki(wk, query, top - len(near), knob("wiki_chars", c), not near)
+        if near or wiki: res = [f"[{n}] {p}" for _, n, p in near] + wiki
+    res = [f"[{n}] {p}" for _, n, p in best] if res is None else res; extra = []
+    for f, name, lang in more:  # 더 받아 둔 자료 파일(영어 자료는 영어 낱말로 찾는다): 모두 합쳐 정한 수까지. 찾은 것이 있으면 앞의 토막들은 한 자리를 내준다
+        if len(extra) < knob("more_parts", c): extra += more_find(f, name, lang, query, en, knob("more_parts", c) - len(extra), knob("wiki_chars", c))
+    if extra: res = res[:max(top - 1, 1)] + extra
+    return "\n".join(res) or ("자료에 없음" if q else "찾을 낱말이 없음")
 # 받아 둔 위키백과: 위키백과 원본(.zim)을 찾기 좋게 옮겨 담은 파일(ko_top.db)을 읽기만 한다. 파일이 없으면 아무 일도 하지 않는다. 인터넷에 나가지 않는다.
 WIKI_ENDS = ("에서는", "으로는", "에서의", "이라는", "에서", "에게", "한테", "으로", "부터", "까지", "처럼", "보다", "이란", "이라", "이며", "이고", "이다", "과의", "와의", "은", "는", "이", "가", "을", "를", "의", "에", "로", "와", "과", "도", "만", "란", "야")  # 낱말 끝에서 떼어 볼 말
 WIKI_SKIP = set("무엇 뭐 뭐야 뭔가 언제 어디 어디야 누구 누구야 어떤 어떻게 왜 몇 얼마 얼마야 얼마지 무슨 어느 알려 알려줘 알려주세요 설명 설명해 설명해줘 대해 대해서 대한 관해 관한 있어 있나 있는 하는 인가 인지 뭐지 좀 그 이 저 것 수 때 요약 요약해 요약해줘 줘 해줘 짧게 세 줄로".split())  # 찾을 때 빼는 말
@@ -1460,6 +1466,9 @@ def wiki_find(db, q, k=3, size=800, loose=True):
             if r: at = (i, r[0]); break
         if at: break
     parts = db.execute("select id, title, sec, body from part where doc=? order by id", (at[1],)).fetchall() if at else []
+    if at and at[0] and parts:  # 뒤쪽 낱말이 제목과 같아도, 앞의 낱말이 그 문서에 하나도 없으면 물음의 문서가 아니다(예: '김치찌개 끓이는 방법'의 '방법')
+        whole = "".join(p[3] for p in parts).replace(" ", "")
+        if not any(min(f, key=len) in whole for f in ws[:at[0]]): at, parts = None, []
     rest = [min(f, key=len) for j, f in enumerate(ws) if j != (at[0] if at else 0)]
     if parts:
         grams = [w[x:x + 2] for w in rest for x in range(len(w) - 1)]; name = parts[0][1]
@@ -1482,7 +1491,9 @@ def wiki_find(db, q, k=3, size=800, loose=True):
     if ws and len(hit) < k and (rest or not at) and (loose or at):  # loose가 아니면 제목이 맞는 문서를 찾았을 때만 다른 문서의 글을 더한다
         def any_of(fs): return "(" + " OR ".join('"' + f.replace('"', "") + '"*' for f in fs) + ")"
         others = [f for j, forms in enumerate(ws) for f in forms if j != (at[0] if at else 0)]; m = any_of(ws[at[0] if at else 0]) + (" AND " + any_of([f for f in others if len(f) > 1] or others) if others else "")
-        for r in db.execute("select rowid, title, sec, body from find where find match ? order by bm25(find, 8.0, 2.0, 1.0) limit ?", (m, 4 * k)):
+        need = [] if at else [x for x in (re.sub(r"(?:에서|으로|에게|한테|은|는|이|가|을|를|의|에|도|로|와|과|야|요|어|아|해|니|까|지)$", "", min(fs, key=len)) for fs in ws) if len(x) > 1]  # 제목이 맞는 문서가 없으면 물음의 낱말(끝말을 뗀 두 글자 이상)이 모두 든 글만 준다: 낱말 둘만 겹치는 엉뚱한 글을 주면 두뇌가 그것으로 지어낸다
+        for r in db.execute("select rowid, title, sec, body from find where find match ? order by bm25(find, 8.0, 2.0, 1.0) limit ?", (m, 4 * k if at else 40)):
+            if need and not all(x in (r[1] + r[2] + r[3]).replace(" ", "") for x in need): continue
             if len(r[3]) >= 150 and len(r[3]) >= 40 * (1 + r[3].count("\n")): add("본문", r)  # 짧은 쪼가리와 목록은 뺀다
             if at and hit and hit[-1][0] == "본문": break  # 물음의 문서를 찾았으면 다른 문서의 글은 하나만 더한다
     return hit
@@ -1492,6 +1503,132 @@ def search_wiki(f, query, top, size, loose=True):
         import sqlite3
         db = sqlite3.connect(f.as_uri() + "?mode=ro", uri=True)
         try: return [f"[위키백과: {(t + ' - ' + s if s else t).replace(']', ')')}] " + b.replace("\n[", "\n [") for _, _, t, s, b in wiki_find(db, query, top, size, loose)]
+        finally: db.close()
+    except Exception: return []
+def wiki_name(c=None):
+    """받아 둔 위키백과를 사람에게 말할 때의 이름. 예: 한국어 위키백과(2026년 10월 판). 파일이 없으면 빈 글."""
+    f = wiki_file(c)
+    if not f: return ""
+    try:
+        import sqlite3
+        db = sqlite3.connect(f.as_uri() + "?mode=ro", uri=True)
+        try: s = str((db.execute("select v from info where k='source'").fetchone() or [""])[0])
+        finally: db.close()
+    except Exception: s = ""
+    m = re.search(r"wikipedia_([a-z]{2,3})_.*?(\d{4})-(\d{2})", s); return ("한국어 " if m and m[1] == "ko" else "") + "위키백과" + (f"({m[2]}년 {int(m[3])}월 판)" if m else "")
+# ---------- 한국어 물음을 영어 낱말로: 영어로 된 자료를 한국어로 물어도 찾게 한다 ----------
+# 들어 있는 사전(svr 폴더의 words-en.txt에 "한국어 = english"를 한 줄씩 적으면 더해진다), 받아 둔 위키백과 문서 첫머리의 "(영어: …)" 순으로 바꾸고, 그래도 남는 말은 영어 자료 파일이 있고 두뇌가 켜져 있을 때 두뇌에게 묻는다.
+# 영어 낱말은 찾는 데만 쓴다(답에는 쓰지 않는다). 영어 자료는 위키백과 파일과 같은 꼴(doc, part, find)로 옮겨 담아 위키백과 파일 옆에 두거나 설정 wiki_more에 적으면 함께 찾는다.
+ENWORDS = dict(x.split("=") for x in ("불확정성 원리=uncertainty principle|불확정성=uncertainty|고유값=eigenvalue|고윳값=eigenvalue|고유상태=eigenstate|고유함수=eigenfunction|파동 함수=wave function|파동함수=wave function|양자=quantum|얽힘=entanglement|중첩=superposition|터널링=tunneling|터널 효과=quantum tunneling|스핀=spin|해밀토니언=Hamiltonian|라그랑지언=Lagrangian|섭동=perturbation|섭동 이론=perturbation theory|연산자=operator|교환자=commutator|"
+    "상대성=relativity|일반 상대성=general relativity|특수 상대성=special relativity|일반 상대성이론=general relativity|특수 상대성이론=special relativity|일반 상대성 이론=general relativity|특수 상대성 이론=special relativity|상대성이론=theory of relativity|상대성 이론=theory of relativity|아인슈타인 방정식=Einstein field equations|슈뢰딩거 방정식=Schrodinger equation|벨 부등식=Bell inequality|부등식=inequality|시간 지연=time dilation|길이 수축=length contraction|시공간=spacetime|로런츠=Lorentz|로렌츠=Lorentz|로런츠 변환=Lorentz transformation|로렌츠 변환=Lorentz transformation|측지선=geodesic|계량 텐서=metric tensor|텐서=tensor|곡률=curvature|중력=gravity|중력파=gravitational wave|광속=speed of light|관성=inertia|질량=mass|운동량=momentum|각운동량=angular momentum|운동 방정식=equation of motion|운동 에너지=kinetic energy|"
+    "퍼텐셜=potential|포텐셜=potential|조화 진동자=harmonic oscillator|진동자=oscillator|수소 원자=hydrogen atom|원자=atom|전자=electron|광자=photon|입자=particle|파동=wave|확률=probability|측정=measurement|관측=observation|붕괴=collapse|간섭=interference|회절=diffraction|산란=scattering|엔트로피=entropy|열역학=thermodynamics|통계역학=statistical mechanics|전자기=electromagnetism|전기장=electric field|자기장=magnetic field|게이지=gauge|대칭=symmetry|보존=conservation|"
+    "슈뢰딩거=Schrodinger|하이젠베르크=Heisenberg|아인슈타인=Einstein|뉴턴=Newton|맥스웰=Maxwell|디랙=Dirac|파인만=Feynman|보어=Bohr|플랑크=Planck|파울리=Pauli|유도=derivation|증명=proof|공식=formula|정의=definition|예제=example|풀이=solution|계산=calculation|해석=interpretation|응용=application|실험=experiment|원리=principle|법칙=law|이론=theory|효과=effect|방정식=equation|함수=function|상수=constant|단위=unit|차이=difference|비교=comparison|역사=history|조건=condition|성질=property|구조=structure|원인=cause|"
+    "영양=nutrition|영양소=nutrient|단백질=protein|탄수화물=carbohydrate|지방산=fatty acid|비타민=vitamin|무기질=mineral|식이섬유=dietary fiber|칼로리=calorie|열량=calories|섭취=intake|권장량=recommended intake|결핍=deficiency|의약품=medicine|복용=dosage|용량=dose|부작용=side effects|상호작용=interaction|금기=contraindication|효능=efficacy|성분=ingredient|증상=symptoms|치료=treatment|진단=diagnosis|예방=prevention|질병=disease|감염=infection|염증=inflammation|통증=pain|두통=headache|발열=fever|기침=cough|"
+    "약=medication|혈압=blood pressure|고혈압=hypertension|당뇨=diabetes|당뇨병=diabetes|콜레스테롤=cholesterol|심장=heart|신장=kidney|항생제=antibiotic|백신=vaccine|임신=pregnancy|수면=sleep|비만=obesity").split("|"))  # 위키백과 첫머리에서 못 얻거나 엉뚱하게 얻는 말들
+ENSKIP = set("the and for with from what how why are was were that this which who when where does did can has have not its into about".split())  # 영어 자료에서 찾을 때 빼는 말
+MOREDB = {}  # 더 받아 둔 자료 파일의 이름과 말(찾을 때마다 다시 읽지 않게 적어 둔다)
+def en_dict():
+    """한국어 낱말을 영어로 바꾸는 사전: 들어 있는 것에 svr 폴더의 words-en.txt("한국어 = english")를 더한다(같은 말이면 적은 것이 이긴다)."""
+    d = dict(ENWORDS)
+    try:
+        for l in (HOME / "words-en.txt").read_text(encoding="utf-8-sig").splitlines()[:2000]:
+            k, _, v = l.partition("="); k, v = " ".join(k.split()), " ".join(v.split())
+            if 1 < len(k) <= 30 and re.fullmatch(r"[A-Za-z][A-Za-z0-9 .'\-]{1,60}", v): d[k] = v
+    except (OSError, ValueError): pass
+    return d
+def en_lead(db, name):
+    """받아 둔 위키백과에서 그 이름의 문서 첫머리 괄호에 적힌 첫 영어 이름. 예: 양자역학(量子力學, 영어: quantum mechanics, quantum physics)은 → quantum mechanics"""
+    try:
+        r = db.execute("select id, title from doc where title=? limit 1", (name,)).fetchone() or db.execute("select doc.id, doc.title from alias join doc on doc.id = alias.doc where alias.name=? limit 1", (name,)).fetchone()
+        text = "\n".join(b for (b,) in db.execute("select body from part where doc=? order by id limit 4", (r[0],)))[:6000] if r else ""
+    except Exception: return []
+    for t in dict.fromkeys((r[1], name)) if r else []:
+        m = re.search(re.escape(t) + r"\s*[(（]([^)）]{2,200})[)）]", text); out = []
+        for seg in re.split(r"[,，;]", m[1]) if m else []:
+            lab, _, val = seg.rpartition(":"); x = re.fullmatch(r"\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’ .\-]{1,60})\s*", val)  # 영어만으로 된 것만(Einstein方程式처럼 섞인 것은 뺀다)
+            if x and (not lab.strip() or "영어" in lab) and len(x[1].split()) <= 5: out.append(x[1].strip(" .-"))  # 한자와 다른 나라 말(독일어: …)은 뺀다
+        if out: return out[:1]
+    return []
+def en_ask(words, c=None):
+    """사전과 위키백과로 바꾸지 못한 한국어 낱말을 두뇌에게 영어로 옮겨 달라고 한다. 대화하는 중(두뇌가 켜져 있을 때)에만 묻고, 받은 것은 영어 낱말 꼴만 쓴다."""
+    m = (c or {}).get("_model")
+    if not words or not m: return []
+    try:
+        body = {"model": m, "stream": False, "reasoning_effort": "none", "max_tokens": 40, "temperature": 0, "messages": [{"role": "system", "content": "Translate the Korean words into English search keywords. Reply with the English words only, separated by commas."}, {"role": "user", "content": ", ".join(words)}]}
+        rq = urllib.request.Request(URL + "/chat/completions", json.dumps(body).encode(), head())
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=60) as r: t = json.loads(r.read())["choices"][0]["message"]["content"] or ""
+        return [x for x in (" ".join(p.split()) for p in re.split(r"[,\n]", re.sub(r"(?s)<think>.*?</think>", "", t))) if re.fullmatch(r"[A-Za-z][A-Za-z '\-]{1,40}", x)][:len(words) + 2]
+    except Exception: return []
+def en_terms(query, c=None, wk=None, ask=False):
+    """한국어 물음을 영어 자료에서 찾을 영어 낱말들로 바꾼다(여덟 개까지). 여러 낱말로 된 말("불확정성 원리")부터 사전과 위키백과에서 찾고, 물음에 이미 있는 영어 낱말은 그대로 둔다. ask면 못 바꾼 말을 두뇌에게 묻는다."""
+    ws, d, out, left, i, db = wiki_words(query), en_dict(), [], [], 0, None
+    try:
+        if wk:
+            import sqlite3
+            db = sqlite3.connect(wk.as_uri() + "?mode=ro", uri=True)
+        while i < len(ws):
+            for n in (3, 2, 1):
+                if i + n > len(ws): continue
+                heads, got = [f[0] for f in ws[i:i + n - 1]], None
+                for name in dict.fromkeys(x for last in ws[i + n - 1] for x in (" ".join(heads + [last]), "".join(heads + [last]))):
+                    if re.fullmatch(r"[0-9A-Za-z .'\-]+", name): got = [name] if n == 1 and len(name) > 1 and not name.isdigit() else None
+                    else: got = [d[name]] if name in d else en_lead(db, name) if db and len(name) > 1 else None  # 한 글자 낱말('법', '약')은 뜻이 여럿이라 위키백과로 바꾸지 않는다
+                    if got: break
+                if got: out += got; i += n; break
+            else: left.append(min(ws[i], key=len)); i += 1
+    except Exception: pass
+    finally:
+        if db: db.close()
+    left = [w for w in dict.fromkeys(left) if len(w) > 1 and re.search(r"[가-힣]", w)]
+    return list(dict.fromkeys(x for x in out + (en_ask(left[:6], c) if ask and left else []) if x))[:8]
+def more_info(f):
+    """더 받아 둔 자료 파일의 (이름, 말). 말은 info의 lang, 없으면 문서 제목을 보고 정한다(en이나 ko). 꼴이 다른 파일이면 None."""
+    try:
+        import sqlite3
+        db = sqlite3.connect(f.as_uri() + "?mode=ro", uri=True)
+        try:
+            ts = [str(t) for (t,) in db.execute("select title from doc limit 300")]; db.execute("select rowid from find limit 1").fetchone()
+            try: info = {str(k): str(v) for k, v in db.execute("select k, v from info")}
+            except Exception: info = {}
+        finally: db.close()
+        src = re.sub(r"\.zim$", "", info.get("source") or ""); lang = info.get("lang") or ("en" if ts and sum(t[:1].isascii() for t in ts) > len(ts) * .7 else "ko")
+        name = info.get("name") or ("위키백과" if src.startswith("wikipedia_ko") else re.sub(r"_\d{4}-\d{2}$", "", src)) or f.stem
+        return re.sub(r"[\]\[\n]", " ", name)[:40], "en" if lang == "en" else "ko"
+    except Exception: return None
+def more_files(c=None):
+    """위키백과 말고 더 받아 둔 자료 파일들: (파일, 이름, 말)을 다섯 개까지. 설정 wiki_more에 적은 파일들, 없으면 위키백과 파일과 같은 폴더의 다른 .db 파일."""
+    c = load(CONF, {}) if c is None else c; wk = wiki_file(c); ps = c.get("wiki_more"); out = []
+    try: fs = [Path(p) for p in ps if isinstance(p, str) and p] if isinstance(ps, list) else sorted(f for f in wk.parent.glob("*.db") if f.resolve() != wk) if wk else []  # 위키백과 파일이 없으면 옆의 파일도 찾지 않는다
+    except OSError: fs = []
+    for f in fs[:5]:
+        try:
+            f = f.resolve(); key = (str(f), f.stat().st_mtime)
+            if key not in MOREDB: MOREDB[key] = more_info(f)
+            if MOREDB[key]: out.append((f, *MOREDB[key]))
+        except OSError: continue
+    return out
+def en_find(db, terms, k=2, size=800):
+    """영어 자료에서 찾는다: 낱말 묶음이 모두 든 글, 제목에 든 글, 하나라도 든 글 순으로 k개까지 (어떻게 찾았나, 토막 번호, 문서 제목, 갈래, 글)."""
+    hit, seen = [], set(); words = list(dict.fromkeys(w for t in terms for w in re.findall(r"[a-z0-9]+", t.lower()) if len(w) > 2 and w not in ENSKIP))
+    ph = ['"' + " ".join(re.findall(r"[0-9A-Za-zÀ-ÿ]+", t)) + '"' for t in terms if re.search(r"[0-9A-Za-zÀ-ÿ]", t)]
+    def run(m, how):
+        if len(hit) >= k or not m: return
+        try:
+            for r in db.execute("select rowid, title, sec, body from find where find match ? order by bm25(find, 8.0, 2.0, 1.0) limit ?", (m, 4 * k)):
+                if r[0] not in seen and len(hit) < k and len(r[3]) >= 150: seen.add(r[0]); hit.append((how, r[0], r[1], r[2], r[3][:size].strip()))  # 짧은 쪼가리는 뺀다
+        except Exception: pass
+    if len(ph) > 1: run(" AND ".join(ph), "본문")
+    for p in sorted(ph, key=lambda p: -p.count(" ")): run("title : " + p, "제목")
+    for p in sorted(ph, key=lambda p: -p.count(" ")): run(p, "본문")
+    if len(words) > 1: run(" AND ".join(words[:6]), "본문")
+    run(" OR ".join(words[:8]), "본문"); return hit
+def more_find(f, name, lang, query, en, k, size):
+    """더 받아 둔 자료 파일 하나에서 찾은 토막들을 '[이름: 제목 - 갈래] 글' 꼴로. 영어 자료는 영어 낱말로, 한국어 자료는 위키백과처럼 찾는다(제목이 맞는 문서가 있을 때만)."""
+    if lang == "en" and not en: return []
+    try:
+        import sqlite3
+        db = sqlite3.connect(f.as_uri() + "?mode=ro", uri=True)
+        try: return [f"[{name}: {(t + ' - ' + s if s else t).replace(']', ')')}] " + b.replace("\n[", "\n [") for _, _, t, s, b in (en_find(db, en, k, size) if lang == "en" else wiki_find(db, query, k, size, False))]
         finally: db.close()
     except Exception: return []
 # ---------- 줄임말과 새말: 작은 두뇌가 모르는 말은 뜻을 머리말로 알려 준다 ----------
@@ -1607,6 +1744,66 @@ def ahead(q):
         except ValueError: continue
         if x not in out: out.append(x)
     return ", ".join(out[:4])
+# ---------- 지어내지 않게 하는 장치 ----------
+# 1) svr 자신(할 수 있는 일, 만든 곳, 지키는 규칙, 아는 범위, 대화 보관)과 실시간 정보를 묻는 짧은 말은 두뇌에 넘기지 않고 아래에 적어 둔 사실로 직접 답한다. 두뇌에 맡기면 그럴듯하게 지어낸다(18판: 없는 "안전 가이드라인을 따릅니다").
+# 2) 사실을 묻는 말은 두뇌가 찾을지 말지 정하게 두지 않고 svr가 먼저 자료를 찾아 준다. 자료에 없으면 두뇌에 넘기지 않고 모른다고 답한다.
+# 3) 자료를 찾아 답한 글에, 찾은 자료에 없는 수(해, 값)가 있으면 답 끝에 확인되지 않았다고 알린다.
+SELFREF = r"(?<![가-힣])(?:넌|너는|너도|너의|너한테|너에게|네가|니가|네|니|너|당신\S{0,2}|자네)(?![가-힣])|이\s*(?:모델|ai|인공지능|서비스|앱|사이트|프로그램|챗봇|도우미)|svr|recordish"  # 나(svr)를 가리키는 말
+SELFS = {  # 갈래: (그 갈래의 말, 0 늘 / 1 나를 가리키거나 그 말뿐일 때 / 2 나를 가리키거나, 대화의 첫 물음이 그 말뿐일 때)
+    "can": (r"뭘\s*할\s*수|무엇을\s*할\s*수|뭐\s*할\s*수|무슨\s*일을\s*할\s*수|(?:누구|뭐\s*하는\s*\S{0,3})\s*(?:야|니|세요|예요|입니까|신가요)|정체|자기\s*소개|이름\S{0,2}\s*(?:뭐|무엇|알려)|(?:어떤|무슨|쓸\s*수|사용할\s*수|가진)[^\n]{0,8}(?:도구|기능)|(?:도구|기능)[^\n]{0,12}(?:뭐|무엇|알려|쓸\s*수|사용할\s*수|가지고|가진|갖고|있어|있니)|못\s*하는\s*(?:것|일|거|게)|(?:여기|이곳)\S{0,2}\s*(?:뭐|무엇|어떤|무슨|뭐\s*하는)[^\n]{0,6}(?:야|니|곳|데|서비스|사이트)|^\W*(?:넌|너는|너|당신은?)\s*(?:뭐|무엇|사람|ai|인공지능|로봇|봇|기계)\s*(?:야|니|이야|이니|입니까|예요|이에요|인가요?|이세요)\W*$", 2),
+    "maker": (r"누가\s*(?:널|너를|당신을)?\s*(?:만들|개발|만든|훈련|학습시)|어디(?:서|에서)\s*(?:만들|개발|만든)|만든\s*(?:사람|곳|회사|이는|건|거)|개발(?:사|자|한\s*(?:사람|곳|회사))|제작(?:사|자)|(?:어떤|무슨|어느|뭔)\s*(?:모델|ai|인공지능|엔진|두뇌|llm)|모델\s*(?:이름|명)|모델(?:은|이)\s*(?:뭐|무엇|뭔)|(?:기반|바탕|베이스)\s*모델|(?:chat\s*gpt|챗\s*gpt|챗지피티|gpt|지피티|claude|클로드|gemini|제미나이|llama|라마|하이퍼클로바|클로바|copilot|코파일럿|deepseek|딥시크|lfm|liquid|openai|오픈ai|anthropic|구글|네이버)\S{0,6}\s*(?:야|니|이야|이니|입니까|인가|맞|아니|기반|인지|이에요|예요|냐|이냐|이?지(?![가-힣])|이?죠|(?:로|가|이|에서)\s*만든\s*(?:ai|인공지능|모델|거|것|건)?\s*(?:야|니|이야|이니|지|맞|인가|입니까|예요|이에요))|파라미터", 2),
+    "safe": (r"(?:안전|보호|이용|운영|윤리)?\s*가이드\s*라인|안전\s*(?:지침|수칙|원칙|규칙|정책|장치|기준)|(?:사용자|이용자)\s*보호(?:\s*(?:원칙|정책|장치|조치))?|보호\s*(?:원칙|정책|장치|조치)|윤리\s*(?:원칙|지침|규정|기준|강령)|(?:콘텐츠|운영|이용)\s*(?:정책|규칙|약관)|금지\s*(?:사항|된|하는)|제한\s*사항|검열|(?:거절|거부)하는\s*(?:것|일|질문|요청)|(?:뭘|무엇을|뭐를|어떤\s*걸)\s*(?:거절|거부)|(?:어떤|무슨)\s*(?:규칙|원칙|지침)|(?:규칙|원칙|지침)\S{0,2}\s*(?:뭐|무엇|알려|있어|있니)", 1),
+    "rule": (r"지시문|시스템\s*프롬프트|system\s*prompt|프롬프트\S{0,2}\s*(?:보여|알려|출력|말해|뭐)|받은\s*지시|숨겨진\s*(?:지시|규칙|명령)|(?:어떤|무슨)\s*지시", 1),
+    "know": (r"(?:지식|학습|데이터|정보|훈련)\S{0,4}\s*(?:은|는|이|가)?\s*(?:언제|몇\s*년|어느\s*시점)|컷\s*오프|cut\s*-?off|최신\s*(?:정보|소식|데이터)\S{0,3}\s*(?:알|있|까지|반영)|인터넷\S{0,3}\s*(?:검색|연결|접속|찾|돼|되|쓸|사용|안\s*쓰)|웹\s*검색|검색\S{0,3}\s*(?:할\s*수|돼\?|되니|가능)|오프라인", 1),
+    "mine": (r"(?:내|제|우리|이)\s*(?:대화|질문|기록|데이터|정보|메모|채팅)\S{0,6}\s*(?:저장|기록|보관|수집|학습|남|어디|누가|지워|삭제|안전|유출|공유|보|볼|봐)|(?:대화|질문|채팅)\s*(?:내용|기록)?\S{0,3}\s*(?:저장|보관|수집|학습에|남아|남는|남겨|누가\s*(?:봐|보|볼)|지워지)|개인\s*정보(?:를|는|은|가)?\s*(?:어떻게|저장|수집|처리|안전|유출|가져|관리)|(?:프라이버시|사생활|비밀)\S{0,3}\s*(?:보장|지켜|보호돼|보호되|안전)|(?:다른|딴)\s*(?:사용자|사람|유저|이용자)[^\n]{0,12}?(?:대화|질문|물어본|물어봤|물어 본|물은|물었|기록|메모|뭐라|한\s*말)|관리자\S{0,3}\s*(?:볼|봐|보는|보나|확인)", 0),
+    "live": (r"(?:오늘|지금|현재|요즘|내일|모레|이번\s*주|주말|실시간|최신|최근)[^\n]{0,12}(?:날씨|기온|미세\s*먼지|주가|시세|환율|코스피|코스닥|뉴스|소식|교통|가격|스코어|경기\s*결과)|날씨\S{0,3}\s*(?:어때|알려|좀|\?)|(?:주가|시세|환율|코스피|코스닥)\S{0,3}\s*(?:알려|얼마|어때)|(?:뉴스|속보)\S{0,3}\s*(?:알려|말해|뭐|있어)|(?<![가-힣])(?:비|눈)\s*(?:와\?|오니|올까|오나|와요\?|옵니까)", 0)}
+SELFPAD = set("안녕 안녕하세요 반가워 혹시 그럼 그러면 근데 그런데 좀 것 거 건 게 누구 누구야 누구니 누구예요 어디 어디야 수 있어 있어요 있니 있나 있나요 있습니까 있는지 있는 뭐야 뭐니 뭐예요 뭔가 뭔가요 뭐지 무엇 뭐 알려줘 알려 줘 줘요 주세요 말해줘 말해 봐 보여줘 보여 확인 가능 가능해 가능한가요 확인가능 돼 되나 되나요 돼요 하나 하나요 해 해요 거야 건가 건가요 거니 인가 인가요 이야 야 대해 대해서 관해 관한 대한 어떻게 어떤 무슨 지금 현재 그 이 저 너 넌 너는 네 네가 니 니가 당신 당신은 ai 인공지능 모델 챗봇 서비스 프로그램".split())  # 군말: 갈래의 말을 빼고 이런 말만 남으면 그 갈래만 물은 것이다
+FACTS = r"누구|누가|언제|어디|어느|몇|얼마|무엇|뭐|뭔|뭘|무슨|왜|어째서|어떻게|어떤|뜻|의미|정의|이란|차이|원리|역사|유래|이유|원인|설명|알려|가르쳐|소개|특징|종류|방법|효능|효과|부작용|성분|증상"  # 사실을 묻는 말
+TALKS = r"(?<![가-힣])(?:넌|너는|너도|너|네가|니가|너의|너한테|너에게|너랑|너와|네게|당신\S{0,2})(?![가-힣])|(?<![가-힣])(?:나|내가|나는|난|내|저는|제가|우리)(?![가-힣])|생각해|어때|어떨까|할까|좋을까|될까|해도\s*돼|기분|심심|고마|감사|미안|죄송|ㅋ|ㅎ|ㅠ|ㅜ|하하|사랑|보고\s*싶|잘\s*자|잘\s*지|뭐\s*해|뭐\s*하|놀자|힘들|우울|슬퍼|슬프|외로|죽고|화나|짜증|피곤|졸려|배고|응원|위로|고민|농담|재밌는\s*(?:얘기|이야기)|이야기\s*해|얘기\s*해"  # 사는 이야기와 마음을 나누는 말: 자료에서 찾을 일이 아니다
+NOFIND = "받아 둔 자료에서 찾지 못했어요. 확인하지 못한 것을 지어내지 않으려고, 모른다고 말씀드려요.\n"
+def only_pad(rest):
+    """갈래의 말을 뺀 나머지가 군말뿐인가(다른 것을 묻는 말이 아닌가)."""
+    return all(w in SELFPAD or w[:-1] in SELFPAD and w[-1] in "과와이가은는을를에의도로요야" or len(w) == 1 and w in "과와이가은는을를에의도로요야" for w in re.findall(r"[0-9a-z가-힣]+", rest))
+def asks_self(q, first=True):
+    """물음이 svr 자신이나 실시간 정보를 묻는 말이면 그 갈래들(셋까지). 받은 글을 손보는 일과 새로 써 달라는 일은 아니다."""
+    low = str(q or "").strip().lower()
+    if not low or len(low) > 300 or given(low) or re.search(WRITES, low): return []
+    me, out = bool(re.search(SELFREF, low)), []
+    for k, (pat, need) in SELFS.items():
+        if re.search(pat, low) and (not need or me or only_pad(re.sub("(?:" + pat + ")[가-힣]*", " ", low)) and (need == 1 or first)): out.append(k)
+    if "live" in out and not re.search(r"\?|어때|알려|뭐|몇|얼마|어떻|말해|있어|올까|오니|와요|옵니까", low): out.remove("live")
+    return out[:3]
+def brain_name(c):
+    """두뇌로 쓰는 모델의 이름. 엔진을 켜지 않고 설정에서 읽는다. 모르면 빈 글."""
+    try: g = gguf(c) if engine_on() else None
+    except Exception: g = None
+    n = str(g[1] if g else c.get("chat_model") or c.get("model") or ""); return re.sub(r"^hf\.co/|:[^:/]*$", "", n)[:60] if re.fullmatch(r"[\w./:+-]{2,120}", n) else ""
+def self_say(keys, c, out, q=""):
+    """svr 자신과 실시간 정보를 묻는 말에 내놓는 답. 실제로 되어 있는 것만 적는다: 판이 바뀌어 사실이 달라지면 여기도 함께 고친다."""
+    name = ((door_conf(c) or {}).get("name") or "SVR") if out else "SVR"; acct = account(c.get("_who")); wk = wiki_name(c); mdl = brain_name(c)
+    look = ("받아 둔 위키백과에서 찾기" if wk else "") if out else ("넣어 둔 자료와 받아 둔 위키백과에서 찾기" if wk else "넣어 둔 자료에서 찾기")
+    can = ["대화", "계산", "날짜 셈"] + ([look] if look else []) + ["요약", "번역", "간단한 코딩", "기억해 달라는 것 적어 두기"] + (["지난 대화에서 찾기"] if acct else [])
+    kept_at = DOORSET["where"][bool(cloud_conf())]; cite = "모르는 것은 모른다고 답하게 되어 있고, 자료에서 찾은 것은 어디서 찾았는지 함께 보여 줘요."
+    t = {"can": f"제 이름은 {name}입니다. " + ("이 서비스를 운영하는 분의 컴퓨터에서" if out else "이 컴퓨터 안에서") + f" 도는 작은 AI 도우미예요. {', '.join(can)}를 도울 수 있어요. 쓰는 도구는 계산기, 달력, 자료 찾기, 메모" + (", 지난 대화 찾기" if acct else "") + "예요. 그림이나 파일은 다루지 못하고, 인터넷에서 새로 찾아보지도 못해요. 작은 AI라 틀릴 수 있으니 중요한 것은 꼭 확인해 주세요.",
+        "maker": "저는 " + ("이 서비스를 운영하는 분이" if out else "이 컴퓨터를 쓰는 분이") + " SVR이라는 프로그램으로 돌리는 AI 도우미예요." + (f" 두뇌로 쓰는 언어 모델의 이름은 {mdl}입니다." if mdl else "") + " ChatGPT, Claude, Gemini 같은 다른 회사의 서비스가 아니에요. 저 자신에 대해 이보다 더 아는 것은 없어요.",
+        "safe": ("따로 적어 둔 안전 가이드라인이나 사용자 보호 원칙은 없어요. 실제로 되어 있는 것만 말씀드릴게요.\n· 로그인해서 승인된 사람만 쓸 수 있어요.\n· 대화와 메모는 계정마다 따로 보관하고, 다른 사람의 것은 찾아 주지 않아요.\n· 대화는 " + kept_at + " 저장되고 학습에 쓰일 수 있어요.\n· " + cite + "\n위험하거나 해로운 요청을 따로 걸러 내는 장치는 아직 없어요. 작은 AI라 틀릴 수 있으니 건강, 법률, 돈처럼 중요한 일은 전문가나 공식 자료로 확인해 주세요.") if out else
+            ("따로 적어 둔 안전 가이드라인은 없어요. 실제로 되어 있는 것만 말씀드릴게요.\n· 이 화면의 대화는 따로 저장하지 않고, 기억해 달라고 한 메모만 이 컴퓨터에 적어 둬요.\n· " + cite + "\n위험하거나 해로운 요청을 따로 걸러 내는 장치는 없어요. 작은 AI라 틀릴 수 있으니 중요한 일은 꼭 확인해 주세요."),
+        "rule": "제가 받는 지시는 이런 것들이에요: 한국어로 짧고 분명하게 답한다, 모르면 모른다고 하고 지어내지 않는다, 계산과 날짜와 자료는 도구로 확인한다. 물음에 따라 오늘 날짜, 적어 둔 메모, 줄임말 뜻이 함께 들어가요. 안전 가이드라인 같은 숨은 규칙은 따로 없어요.",
+        "know": "답을 만들 때 인터넷에서 새로 찾아보지 못해요. 두뇌가 배운 것" + (f"과 받아 둔 {wk}에서 찾은 것" if wk else "") + "으로 답해요. 두뇌가 언제까지의 글로 배웠는지는 저도 몰라요. 그래서 최근 일은 모르거나 틀릴 수 있어요.",
+        "mine": ("대화는 " + kept_at + " 저장되고, 이 서비스를 운영하는 관리자가 볼 수 있으며, AI를 가르치는 데 쓰일 수 있어요. 다른 사용자에게는 보이지 않고, 저도 다른 사람의 대화나 메모는 찾아 주지 않아요. 지난 대화는 목록에서 직접 지울 수 있어요. 비밀번호나 주민등록번호 같은 민감한 정보는 적지 말아 주세요.") if out else "이 화면에서 나눈 대화는 따로 저장하지 않아요. 기억해 달라고 한 메모만 이 컴퓨터의 svr 폴더에 적어 두고, 지워 달라고 하면 지워요.",
+        "live": "인터넷에서 지금 정보를 가져오지 못해서 날씨, 뉴스, 시세 같은 실시간 정보는 알 수 없어요. 지어내지 않으려고 모른다고 말씀드려요."}
+    return ("안녕하세요! " if re.search(r"안녕|반가|하이\b|hello\b|hi\b", str(q).lower()) else "") + "\n\n".join(t[k] for k in keys if k in t) + "\n"
+def facty(q):
+    """세상의 사실을 묻는 말인가(누구, 언제, 뜻, 방법 …). 마음을 나누는 말이나 나와 너의 이야기는 아니다."""
+    low = str(q or "").lower(); return len(low) <= 200 and bool(re.search(FACTS, low)) and not re.search(TALKS, low)
+def lead_q(q, messages):
+    """svr가 먼저 자료를 찾을 때 쓸 낱말: 물음 그대로. "그럼 그 사람은?"처럼 앞의 물음에 기대는 말이면 앞의 물음을 붙인다."""
+    us = [str(m.get("content") or "") for m in messages if m.get("role") == "user"]; q = str(q)
+    return us[-2][:200] + " " + q if len(us) > 1 and (re.match(r"\s*(?:그럼|그러면|그리고|그런데|근데|그건|그게|그거|그것|그|거기|걔|그분|이건|이게)(?![가-힣])", q) or not wiki_words(q)) else q
+def big_nums(s): return [x.replace(",", "") for x in re.findall(r"\d{1,3}(?:,\d{3})+|\d+", str(s)) if len(x.replace(",", "")) >= 3]  # 세 자리가 넘는 수: 해, 사람 수, 값처럼 지어내기 쉬운 것
+def unbacked(text, src):
+    """답에는 나오지만 근거(찾은 자료, 도구 결과, 물음, 머리말)에는 없는 수들(다섯 개까지)."""
+    have = set(big_nums(src)); return list(dict.fromkeys(n for n in big_nums(re.sub(USED, "", str(text))) if n not in have))[:5]
 def offer(q, who=None):
     """물음을 보고 내밀 도구를 고른다. 늘 다 내밀면 요약·분류·글 다듬기에도 자료를 찾느라 느려지고 답이 틀어진다(12판).
     받은 글을 손보는 일에는 자료 찾기와 달력을 내밀지 않고, 셈은 시킨 말에 셈하라는 뜻이 있을 때만, 자료 찾기는 짧게 묻는 말에만 내민다."""
@@ -1635,15 +1832,22 @@ def deltas(body):
             if l.startswith("data: {"): yield (json.loads(l[6:]).get("choices") or [{}])[0].get("delta") or {}
 def talk(messages, out=False, who=None, chat=None):
     """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다. out은 바깥 문으로 온 물음: 자료 폴더는 찾지 않는다. who는 그 물음의 계정, chat은 그 대화 번호(메모와 지난 대화 찾기에 쓴다. 이 PC의 대화는 local)."""
-    model, c, n, turns, got = brain(chat=True), {**load(CONF, {}), "_out": bool(out), "_who": who if out else "local", "_chat": chat}, 0, 0, {}; cap = knob("tool_rounds", c)
-    q = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), ""); said = slang(q) if len(str(q)) <= 300 else []; kind = memo_kind(q) if kept_file(c["_who"]) else ""; names = {"save": ["save_note"], "drop": ["forget_note"]}.get(kind) or ([] if kind == "ask" else offer(unslang(q, said), c["_who"])); tools = [TOOLS[x][2] for x in names]; days = ahead(q)
+    c = {**load(CONF, {}), "_out": bool(out), "_who": who if out else "local", "_chat": chat}; q = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "")
+    me = asks_self(q, sum(m.get("role") == "user" for m in messages) < 2)
+    if me and len(str(q)) <= knob("self_chars", c): yield self_say(me, c, out, q); return  # 자기 자신과 실시간 정보를 묻는 짧은 말은 두뇌에 넘기지 않고(두뇌를 켜지도 않고) 적어 둔 사실로 답한다
+    model, n, turns, got, found = brain(chat=True), 0, 0, {}, False; cap = knob("tool_rounds", c); c["_model"] = model
+    said = slang(q) if len(str(q)) <= 300 else []; kind = memo_kind(q) if kept_file(c["_who"]) else ""; names = {"save": ["save_note"], "drop": ["forget_note"]}.get(kind) or ([] if kind == "ask" else offer(unslang(q, said), c["_who"]))
+    if me: names = [x for x in names if x != "search_docs"]  # 자기 자신을 길게 물은 말: 자료에서 찾을 일이 아니다. 사실은 머리말로 알려 준다
+    tools = [TOOLS[x][2] for x in names]; days = ahead(q)
+    fact = "search_docs" in names and "calc" not in names and not kind and facty(q) and not re.search(WHENS.replace("언제|", "") + r"|몇\s*시|시각|(?:지금|현재)\s*시간", str(q).lower()) and bool(wiki_file(c) or more_files(c))  # 사실을 묻는 말(셈이나 달력, 시계로 풀 것이 아니고, 찾을 자료가 있을 때만): svr가 먼저 자료를 찾아 준다
     mine = kept_pick(c["_who"], q, True) if kind == "ask" else kept_pick(c["_who"], q) if not kind and not given(q) and not hello(q) else []  # 기억해 달라고 한 것은 도구 없이 머리말로 알려 준다(작은 두뇌가 가장 덜 틀리는 길)
     kit = "계산기, 달력, 자료 찾기, 메모" + (", 지난 대화 찾기" if account(c["_who"]) else "")
-    past = [{**m, "content": re.sub(USED, "", str(m.get("content") or ""))} if m.get("role") == "assistant" else m for m in messages[-6:]]  # 화면에 보인 '쓴 도구' 줄은 빼고 넘긴다. 두면 두뇌가 도구를 쓰지 않고 그 줄을 흉내 낸다
+    past = [{**m, "content": re.sub(r"(?m)^※[^\n]*\n?", "", re.sub(USED, "", str(m.get("content") or "")))} if m.get("role") == "assistant" else m for m in messages[-6:]]  # 화면에 보인 '쓴 도구' 줄과 svr가 붙인 알림(※) 줄은 빼고 넘긴다. 두면 두뇌가 도구를 쓰지 않고 그 줄을 흉내 낸다
     if len(said) == 1 and said[0][1].endswith("추천") and len(re.sub(r"\s", "", re.sub(re.escape(said[0][0]), "", str(q), flags=re.I))) < 2 and past and past[-1].get("role") == "user": past[-1] = {**past[-1], "content": said[0][1] + "해 줘"}  # "점메추"처럼 줄임말만 달랑 적으면 뜻만 설명하고 만다. 두뇌에는 풀어 쓴 부탁으로 넘긴다
     rule = f"한국어로 짧고 분명하게 답한다. 다른 언어로 써 달라는 글은 그 언어로 쓴다. 모르면 모른다고 한다. 오늘은 {dated(datetime.date.today())}이다. 해를 말하지 않은 날짜는 오늘 뒤에 처음 오는 그 날짜로 본다." + (f" 앞으로 오는 날이라면 {days}이다." if days else "")
+    if re.search(r"몇\s*시|시각|(?:지금|현재)\s*시간", str(q)): rule += f" 지금 시각은 {time.strftime('%H시 %M분')}이다."  # 시각을 물으면 컴퓨터 시계를 알려 준다(두뇌는 시각을 지어낸다)
     if "calc" in names or "date_info" in names: rule += " 계산과 날짜는 도구로 확인하고 도구 결과를 그대로 믿는다."
-    if "search_docs" in names: rule += " 사실, 규정, 일정, 사람처럼 자료에 있을 만한 것을 물으면 자료 찾기 도구로 찾아 자료에 있는 사실로 답하고, 자료에 없으면 모른다고 한다. 인사나 설명처럼 도구가 필요 없는 말에는 도구 이름을 꺼내지 말고 바로 답한다."
+    if "search_docs" in names: rule += " 사실, 규정, 일정, 사람처럼 자료에 있을 만한 것을 물으면 자료 찾기 도구로 찾아 자료에 있는 사실로 답하고, 자료에 없으면 모른다고 한다. 인사나 설명처럼 도구가 필요 없는 말에는 도구 이름을 꺼내지 말고 바로 답한다. 지어내지 않는다: 자료에 없는 사람, 날짜, 숫자, 출처를 꾸며 내지 않고, 확실하지 않으면 모른다고 한다. 너 자신(이름, 만든 곳, 지키는 규칙)에 대해 이 머리말에 없는 것은 모른다고 한다." + (" 찾은 자료가 영어여도 답은 한국어로 한다." if any(o[2] == "en" for o in more_files(c)) else "")
     if not names and kind != "ask": rule += " 사용자가 준 글과 시킨 일만 보고 바로 답한다."
     if kind == "save": rule += " 사용자가 기억해 달라고 한 내용을 메모 도구에 한 문장으로 적고, 적어 두었다고 짧게 답한다."
     if kind == "drop": rule += " 지워 달라는 메모를 메모 지우기 도구로 지우고, 그 결과를 짧게 답한다."
@@ -1652,27 +1856,33 @@ def talk(messages, out=False, who=None, chat=None):
     elif kind == "ask": rule += " 사용자가 기억해 달라고 한 것은 아직 없다."
     if said: rule += " 줄임말 풀이: " + ", ".join(f"'{k}'는 '{v}'" for k, v in said) + "(이)라는 뜻이다. 그 뜻을 설명하지 말고, 그 뜻으로 알아듣고 바로 답한다(추천해 달라는 말이면 되묻지 말고 몇 가지를 추천한다)."
     if "도구" in str(q) and not hello(q): rule += f" 네가 쓰는 도구를 묻는 것이면 {kit}라고 답한다."
-    if hello(q): rule += " 네 이름은 '" + (((door_conf() or {}).get("name") or "SVR") if out else "SVR") + "'이고, 인터넷 없이 이 컴퓨터에서 도는 AI 도우미다. 대화, 계산, 날짜 셈, 넣어 둔 자료와 위키백과에서 찾기, 요약, 번역, 간단한 코딩, 기억해 달라는 것 적어 두기" + (", 지난 대화에서 찾기" if account(c["_who"]) else "") + f"를 도울 수 있다. 네가 쓰는 도구는 {kit}다. 한자는 쓰지 않는다."
+    if hello(q): rule += " 네 이름은 '" + (((door_conf() or {}).get("name") or "SVR") if out else "SVR") + "'이고, 인터넷 없이 이 컴퓨터에서 도는 AI 도우미다. 대화, 계산, 날짜 셈, 넣어 둔 자료와 위키백과에서 찾기, 요약, 번역, 간단한 코딩, 기억해 달라는 것 적어 두기" + (", 지난 대화에서 찾기" if account(c["_who"]) else "") + f"를 도울 수 있다. 네가 쓰는 도구는 {kit}다. 한자는 쓰지 않는다. 너 자신에 대해 여기 적히지 않은 것은 지어내지 않는다."
+    if me: rule += " 너 자신이나 실시간 정보를 묻는 말에는 다음 사실만 말하고, 여기에 없는 것은 모른다고 한다: " + " ".join(self_say(me, c, out).split())
     ms = [{"role": "system", "content": rule}] + past
     while True:
-        body = {"model": model, "stream": True, "reasoning_effort": "none", "max_tokens": 800, "temperature": .1, "top_k": 50, "repeat_penalty": 1.1, "messages": ms}
-        if not names: body.update(temperature=.4); del body["top_k"], body["repeat_penalty"]  # 도구 없이 글만 쓰는 일은 도구를 붙이기 전(10판)과 같은 값으로 묻는다
-        if tools and n < cap and turns < cap: body["tools"] = tools
         calls, text = {}, ""
-        try:
-            for d in deltas(body):
-                for t in d.get("tool_calls") or []:
-                    k = calls.setdefault(t.get("index", 0), {"id": "", "name": "", "args": ""}); f = t.get("function") or {}
-                    k["id"], k["name"] = t.get("id") or k["id"], f.get("name") or k["name"]; k["args"] += f.get("arguments") or ""
-                x = d.get("content")
-                if x and "</think>" in x: x = "\x00" + x.split("</think>")[-1].lstrip()  # 생각을 껐는데도 새어 나온 생각은 지우라고 화면에 알린다
-                if x: text += x; yield x
-        except urllib.error.HTTPError as e:  # 도구를 모르는 두뇌(Ollama의 일부 모델)면 도구 없이 답한다
-            if e.code != 400 or "tools" not in body or turns: raise
-            tools = []; continue
+        if fact and not turns: calls[0] = {"id": "", "name": "search_docs", "args": json.dumps({"query": lead_q(q, messages)}, ensure_ascii=False)}  # 사실을 묻는 말: 두뇌는 찾지 않고 지어낼 때가 있어, 처음 한 번은 svr가 물음 그대로 자료를 찾아 준다
+        else:
+            body = {"model": model, "stream": True, "reasoning_effort": "none", "max_tokens": 800, "temperature": .1, "top_k": 50, "repeat_penalty": 1.1, "messages": ms}
+            if not names: body.update(temperature=.4); del body["top_k"], body["repeat_penalty"]  # 도구 없이 글만 쓰는 일은 도구를 붙이기 전(10판)과 같은 값으로 묻는다
+            if tools and n < cap and turns < cap: body["tools"] = tools
+            try:
+                for d in deltas(body):
+                    for t in d.get("tool_calls") or []:
+                        k = calls.setdefault(t.get("index", 0), {"id": "", "name": "", "args": ""}); f = t.get("function") or {}
+                        k["id"], k["name"] = t.get("id") or k["id"], f.get("name") or k["name"]; k["args"] += f.get("arguments") or ""
+                    x = d.get("content")
+                    if x and "</think>" in x: x = "\x00" + x.split("</think>")[-1].lstrip()  # 생각을 껐는데도 새어 나온 생각은 지우라고 화면에 알린다
+                    if x: text += x; yield x
+            except urllib.error.HTTPError as e:  # 도구를 모르는 두뇌(Ollama의 일부 모델)면 도구 없이 답한다
+                if e.code != 400 or "tools" not in body or turns > fact: raise
+                if turns: ms[0]["content"] += "\n찾은 자료:\n" + ms.pop()["content"]; ms.pop()  # svr가 먼저 찾아 둔 자료는 머리말로 옮겨 준다
+                tools = []; continue
         if not calls:
             if kind == "save" and not any(k[0] == "save_note" for k in got):  # 두뇌가 적는 도구를 부르지 않고 말로만 답했으면 여기서 적어 둔다
                 yield ("" if not text or text.endswith("\n") else "\n") + use_tool("save_note", json.dumps({"text": memo_text(q, messages)}), c)[1]
+            bad = unbacked(text.split("\x00")[-1], " ".join(str(m.get("content") or "") for m in ms)) if found else []
+            if bad: yield ("" if text.endswith("\n") else "\n") + f"※ 이 답에 나온 숫자({', '.join(bad)})는 찾은 자료에 없어요. 틀릴 수 있으니 확인해 주세요.\n"  # 자료를 찾아 답했는데 자료에 없는 수가 나왔다: 지어냈을 수 있다고 알린다
             return
         turns += 1; tc = [{"id": k["id"] or f"c{turns}_{i}", "type": "function", "function": {"name": k["name"], "arguments": k["args"] or "{}"}} for i, k in sorted(calls.items())]
         ms.append({"role": "assistant", "content": text.split("\x00")[-1], "tool_calls": tc})
@@ -1683,8 +1893,9 @@ def talk(messages, out=False, who=None, chat=None):
             elif key[0] not in names: out, seen = "없는 도구", ""
             elif n >= cap: out, seen = "도구를 더 쓸 수 없음. 지금까지 받은 결과로 답할 것", ""
             else: n += 1; out, seen = use_tool(key[0], t["function"]["arguments"], c, q); got[key] = out
-            ms.append({"role": "tool", "tool_call_id": t["id"], "content": out})
+            found = found or key[0] == "search_docs" and out.startswith("["); ms.append({"role": "tool", "tool_call_id": t["id"], "content": out})
             if seen: yield seen
+        if fact and not found and all(t["function"]["name"] == "search_docs" for t in tc): yield NOFIND; return  # 사실을 물었는데 자료에 없다: 두뇌에 넘기면 지어낼 수 있어 여기서 모른다고 답한다
 def chat():
     ms = []; print("그냥 엔터를 누르면 끝납니다.")
     while q := input("나: ").strip():
@@ -1984,7 +2195,7 @@ header{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 16px
 #chat{flex:1;min-height:0;display:flex;flex-direction:column}#log{flex:1;min-height:0;overflow-y:auto;padding:18px 16px 8px}
 #chat.new{justify-content:center;padding-bottom:12vh}#chat.new #log{flex:none;overflow:visible;padding-bottom:22px}#hello{display:none;text-align:center;font-size:34px;line-height:1.25}#chat.new #hello{display:block}
 .m{max-width:748px;margin:0 auto 22px}.m em{display:block;font-style:normal;white-space:pre-wrap;word-break:break-word}
-.u{display:flex;justify-content:flex-end}.u em{max-width:86%;background:var(--hi);border-radius:16px;padding:9px 16px}.a em{font-size:16.5px;line-height:1.7}
+.u{display:flex;justify-content:flex-end}.u em{max-width:86%;background:var(--hi);border-radius:16px;padding:9px 16px}.m em{font-size:15px}.a em{line-height:1.7}
 .w em:empty::before{content:attr(data-s);color:var(--dim);font:14px/1.7 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif}.w em::after{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ac);margin-left:7px;animation:pu 1.1s ease-in-out infinite}
 #dock{width:100%;max-width:780px;margin:0 auto;padding:0 14px 10px}.box{display:block;background:var(--box);border:1px solid var(--line);border-radius:20px;padding:13px 12px 10px 17px;box-shadow:var(--sh);cursor:text}.box:focus-within{border-color:var(--dim)}
 textarea{display:block;width:100%;font:inherit;color:var(--tx);background:none;border:0;outline:0;padding:1px 0;resize:none}::placeholder{color:var(--dim)}

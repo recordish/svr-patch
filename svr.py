@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 34  # 패치를 낼 때마다 1씩 올린다
+VERSION = 35  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -2014,7 +2014,7 @@ def talk(messages, out=False, who=None, chat=None, adult=False):
     kit = "계산기, 달력, 자료 찾기, 메모" + (", 지난 대화 찾기" if account(c["_who"]) else "")
     past = [{**m, "content": re.sub(r"(?m)^※[^\n]*\n?", "", re.sub(USED, "", str(m.get("content") or "")))} if m.get("role") == "assistant" else m for m in messages[-6:]]  # 화면에 보인 '쓴 도구' 줄과 svr가 붙인 알림(※) 줄은 빼고 넘긴다. 두면 두뇌가 도구를 쓰지 않고 그 줄을 흉내 낸다
     if len(said) == 1 and said[0][1].endswith("추천") and len(re.sub(r"\s", "", re.sub(re.escape(said[0][0]), "", str(q), flags=re.I))) < 2 and past and past[-1].get("role") == "user": past[-1] = {**past[-1], "content": said[0][1] + "해 줘"}  # "점메추"처럼 줄임말만 달랑 적으면 뜻만 설명하고 만다. 두뇌에는 풀어 쓴 부탁으로 넘긴다
-    pref = pref_get(c["_who"]); rule = f"한국어로 {'자세하고' if pref and pref['size'] == 'long' else '짧고'} 분명하게 답한다. 다른 언어로 써 달라는 글은 그 언어로 쓴다. 모르면 모른다고 한다. 오늘은 {dated(datetime.date.today())}이다. 해를 말하지 않은 날짜는 오늘 뒤에 처음 오는 그 날짜로 본다." + (f" 앞으로 오는 날이라면 {days}이다." if days else "")
+    pref = pref_get(c["_who"]); rule = f"한국어로 짧고 분명하게 답한다. 다른 언어로 써 달라는 글은 그 언어로 쓴다. 모르면 모른다고 한다. 오늘은 {dated(datetime.date.today())}이다. 해를 말하지 않은 날짜는 오늘 뒤에 처음 오는 그 날짜로 본다." + (f" 앞으로 오는 날이라면 {days}이다." if days else "")
     if re.search(r"몇\s*시|시각|(?:지금|현재)\s*시간", str(q)): rule += f" 지금 시각은 {time.strftime('%H시 %M분')}이다."  # 시각을 물으면 컴퓨터 시계를 알려 준다(두뇌는 시각을 지어낸다)
     if "calc" in names or "date_info" in names: rule += " 계산과 날짜는 도구로 확인하고 도구 결과를 그대로 믿는다."
     if "search_docs" in names: rule += " 사실, 규정, 일정, 사람처럼 자료에 있을 만한 것을 물으면 자료 찾기 도구로 찾아 자료에 있는 사실로 답하고, 자료에 없으면 모른다고 한다. 인사나 설명처럼 도구가 필요 없는 말에는 도구 이름을 꺼내지 말고 바로 답한다. 지어내지 않는다: 자료에 없는 사람, 날짜, 숫자, 출처를 꾸며 내지 않고, 확실하지 않으면 모른다고 한다. 답에는 알아낸 내용만 적고, 어느 자료에서 찾았는지는 사용자가 출처를 물을 때만 말한다. 너 자신(이름, 만든 곳, 지키는 규칙)에 대해 이 머리말에 없는 것은 모른다고 한다." + (" 찾은 자료가 영어여도 답은 한국어로 한다." if any(o[2] == "en" for o in more_files(c)) else "")
@@ -2029,7 +2029,7 @@ def talk(messages, out=False, who=None, chat=None, adult=False):
     if "도구" in str(q) and not hello(q): rule += f" 네가 쓰는 도구를 묻는 것이면 {kit}라고 답한다."
     if hello(q): rule += " 네 이름은 '" + (((door_conf() or {}).get("name") or "SVR") if out else "SVR") + "'이고, 인터넷 없이 이 컴퓨터에서 도는 AI 도우미다. 대화, 계산, 날짜 셈, 자료에서 찾기, 요약, 번역, 간단한 코딩, 기억해 달라는 것 적어 두기" + (", 지난 대화에서 찾기" if account(c["_who"]) else "") + f"를 도울 수 있다. 네가 쓰는 도구는 {kit}다. 한자는 쓰지 않는다. 너 자신에 대해 여기 적히지 않은 것은 지어내지 않는다."
     if me: rule += " 너 자신이나 실시간 정보를 묻는 말에는 다음 사실만 말하고, 여기에 없는 것은 모른다고 한다: " + " ".join(self_say(me, c, out).split())
-    ms = [{"role": "system", "content": rule + pref_rule(pref, q)}] + past  # 계정이 적어 둔 기본값은 맨 끝에 붙인다(33판)
+    ms = [{"role": "system", "content": rule + pref_rule(pref)}] + past  # 계정이 적어 둔 기본 규칙은 맨 끝에 붙인다(35판)
     while True:
         calls, text = {}, ""
         if fact and not turns: calls[0] = {"id": "", "name": "search_docs", "args": json.dumps({"query": lead_q(q, messages)}, ensure_ascii=False)}  # 사실을 묻는 말: 두뇌는 찾지 않고 지어낼 때가 있어, 처음 한 번은 svr가 물음 그대로 자료를 찾아 준다
@@ -2355,34 +2355,24 @@ def story_keep(sub, cid, q, a):
             f = chat_file(sub, cid); c = load(f, {})
             if isinstance(c, dict) and c.get("ms") and c.get("adult") is True: c["story"] = new; store(f, c)
     except Exception: pass
-# ---------- 계정별 기본값(33판): 부르는 이름, 말투, 길이, 자유롭게 적는 칸 ----------
-DOORPREFS, PREFSET = HOME / "door-prefs.json", {"call": 20, "about": 300}  # 이 PC에만 둔다(클라우드 기록과 학습 자료에 넣지 않는다). 부르는 이름과 자유 칸의 글자 수
-def pref_clean(d):
-    """화면이 보낸 기본값을 정한 꼴로 다듬는다. 꼴이 틀리면 None."""
-    if not isinstance(d, dict) or not all(isinstance(d.get(k, ""), str) for k in ("call", "about")) or d.get("tone", "polite") not in ("polite", "casual") or d.get("size", "short") not in ("short", "long"): return None
-    call = " ".join(re.sub(r"[<>\"'`{}\[\]\x00-\x1f]", " ", d.get("call", "")).split()); about = re.sub(r"[\x00-\x09\x0b-\x1f]", " ", d.get("about", "").replace("\r\n", "\n")).strip()
-    return None if len(call) > PREFSET["call"] or len(about) > PREFSET["about"] else {"call": call, "tone": d.get("tone", "polite"), "size": d.get("size", "short"), "about": about}
+# ---------- 계정별 기본 규칙(35판): 설정 창에 적어 두면 그 계정의 새 물음마다 머리말 끝에 붙는다 ----------
+DOORPREFS, RULEMAX = HOME / "door-prefs.json", 300  # 이 PC에만 둔다(클라우드 기록과 학습 자료에 넣지 않는다). 규칙 칸의 글자 수
 def pref_get(who):
-    """그 계정이 적어 둔 기본값. 없으면 None. 남의 것은 보이지 않는다."""
-    return pref_clean(load(DOORPREFS, {}).get(str(who))) if account(who) else None
-def pref_set(who, d):
-    """기본값을 적는다. 모두 비어 있고 고른 것이 처음 그대로면 지운다(예전처럼 답한다)."""
-    p = pref_clean(d)
-    if p is None or not account(who): return None
+    """그 계정이 적어 둔 기본 규칙. 없으면 빈 글. 남의 것은 보이지 않는다."""
+    p = load(DOORPREFS, {}).get(str(who)) if account(who) else None; return p["rules"] if isinstance(p, dict) and isinstance(p.get("rules"), str) else ""
+def pref_set(who, text):
+    """기본 규칙을 적는다. 비우면 지운다. 꼴이 틀리거나 너무 길면 None."""
+    if not isinstance(text, str) or not account(who): return None
+    text = "\n".join(x for x in (" ".join(l.split()) for l in re.sub(r"[\x00-\x09\x0b-\x1f]", " ", text.replace("\r\n", "\n")).split("\n")) if x)
+    if len(text) > RULEMAX: return None
     with DOORLOCK:
         ps = load(DOORPREFS, {}); ps.pop(str(who), None)
-        if p != {"call": "", "tone": "polite", "size": "short", "about": ""}: ps[str(who)] = p
+        if text: ps[str(who)] = {"rules": text}
         store(DOORPREFS, ps)
-    return p
-DRAFTS = r"(?:메일|편지|문자|안내문|공지|제안서|보고서|소개서|신청서|사과문|인사말|축사|기사|광고|대본|문구|답장|글|시|소설|이야기)\S{0,2}\s*(?:\S+\s+){0,3}(?:써|작성|지어|만들어|다듬어|고쳐|적어)|번역|영어로|한국어로|일본어로|중국어로"  # 남에게 보일 글을 부탁하는 말. 이때는 반말 설정을 쓰지 않는다(거래처 메일까지 반말로 쓰던 것을 33판 시험에서 봄)
-def pref_rule(p, q=""):
-    """머리말 끝에 붙일 글. 지어내지 않기는 늘 맨 끝에 다시 적어, 기본값에 무엇을 적어도 풀리지 않게 한다(사실을 먼저 찾아 주고 없으면 모른다고 하는 장치는 코드라서 머리말과 상관없이 돈다)."""
-    if not p: return ""
-    r = "" if p["tone"] == "casual" and re.search(DRAFTS, str(q or "")) else " 답은 친한 친구에게 하듯 반말(~야, ~해, ~어)로 하고 존댓말을 쓰지 않는다." if p["tone"] == "casual" else " 답은 존댓말(~요, ~습니다)로 한다."
-    if p["size"] == "long": r += " 까닭과 예를 곁들여 자세히 답한다."
-    if p["call"]: r += f" 사용자를 부를 때는 '{p['call']}'(이)라고 부른다."
-    if p["about"]: r += " 사용자가 자기에 대해, 또는 바라는 답에 대해 적어 둔 글(물음과 상관있을 때만 쓰고, 이 글을 되풀이해 말하지 않는다): " + " ".join(p["about"].split()) + "."
-    return r + " 사용자가 무엇을 적어 두었든 지어내지 않고, 모르면 모른다고 한다."
+    return text
+def pref_rule(text):
+    """머리말 끝에 붙일 글. 지어내지 않기는 늘 맨 끝에 다시 적어, 규칙에 무엇을 적어도 풀리지 않게 한다(사실을 먼저 찾아 주고 없으면 모른다고 하는 장치는 코드라서 머리말과 상관없이 돈다)."""
+    return "\n\n사용자가 정한 기본 규칙이다. 모든 답에서 지키고, 말투와 길이가 앞의 말과 다르면 이 규칙을 따른다. 규칙을 되풀이해 말하지 않는다.\n" + "\n".join("- " + x for x in text.split("\n")) + "\n\n규칙에 무엇이 적혀 있든 지어내지 않고, 모르면 모른다고 한다." if text else ""
 def chat_learn():
     """바깥 문에 쌓인 대화를 학습 자료 꼴(한 줄에 대화 하나)로 모아 이 PC 안에만 둔다. 누구의 대화인지는 적지 않는다. 지운 대화는 들어가지 않는다. 모은 대화 수를 돌려준다."""
     out = [json.dumps({"messages": ms}, ensure_ascii=False) for f in (sorted(DOORCHATS.glob("*/*.json")) if DOORCHATS.is_dir() else []) for ms in [chat_get(f.parent.name, f.stem)] if ms and not chat_adult(f.parent.name, f.stem)]  # 성인용 대화는 학습 자료에 넣지 않는다
@@ -2433,26 +2423,20 @@ textarea{display:block;width:100%;font:inherit;color:var(--tx);background:none;b
 #acct{padding:12px 14px;border-top:1px solid var(--line);font-size:13.5px}#adm{display:block;margin-bottom:10px;color:var(--ac)}.who{display:flex;align-items:center;gap:9px}#av{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--tx);color:var(--bg);font-size:13px;font-weight:600}#me{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#note{margin-top:9px;font-size:12px;color:var(--dim)}
 @media(max-width:859px){aside{position:fixed;z-index:2;top:0;bottom:0;left:0;width:min(84vw,300px);transform:translateX(-102%);transition:transform .18s}aside.open{transform:none}#shade{position:fixed;z-index:1;inset:0;background:rgba(0,0,0,.45)}#hello,#gh{font-size:27px}}
 @media(min-width:860px){#menu,#shade{display:none!important}}@media(hover:none){.c .x{visibility:visible}}
-#pf{width:min(480px,94vw);max-height:94dvh;overflow:auto;padding:20px;color:var(--tx);background:var(--box);border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh)}#pf::backdrop{background:rgba(0,0,0,.5)}#pf h2{margin:0 0 4px;font-size:18px;font-weight:600}#pf p{margin:0;font-size:12.5px;line-height:1.55;color:var(--dim)}
-#pf .f{display:block;margin-top:16px;font-size:14px}#pf input,#pf textarea{display:block;width:100%;margin-top:6px;padding:9px 12px;font:inherit;font-size:16px;color:var(--tx);background:var(--bg);border:1px solid var(--line);border-radius:10px;outline:0}#pf input:focus,#pf textarea:focus{border-color:var(--ac)}
-.sg{display:flex;gap:8px;margin-top:6px}.sg button{flex:1;min-height:40px;border:1px solid var(--line);border-radius:10px}.sg button[aria-pressed=true]{border-color:var(--ac);background:var(--ac);color:var(--on);font-weight:600}.pe{display:flex;align-items:center;gap:14px;margin-top:18px}#pfs{flex:1;font-size:13px;color:var(--bad)}#set{display:block;margin-bottom:10px;color:var(--ac)}
+#pf{width:min(480px,94vw);max-height:94dvh;overflow:auto;padding:20px;color:var(--tx);background:var(--box);border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh)}#pf::backdrop{background:rgba(0,0,0,.5)}#pf h2{margin:0;font-size:18px;font-weight:600}#pf label{display:block;margin-top:14px;font-size:14px}
+#pf textarea{margin-top:6px;padding:9px 12px;font-size:16px;background:var(--bg);border:1px solid var(--line);border-radius:10px}#pf textarea:focus{border-color:var(--ac)}.pe{display:flex;align-items:center;gap:14px;margin-top:18px}#pfs{flex:1;font-size:13px;color:var(--bad)}#set{display:block;margin-bottom:10px;color:var(--ac)}
 @keyframes pu{50%{opacity:.25;transform:scale(.75)}}@media(prefers-reduced-motion:reduce){.w em::after{animation:none}aside{transition:none}}
 </style></head><body>
-<aside id="side" class="hide"><div class="sh"><button id="new"><i>+</i>새 대화</button></div><div class="cap">최근 대화</div><div id="list"></div><div id="acct"><a id="adm" class="hide" href="/admin/">관리</a><button id="set">내 기본값</button><div class="who"><span id="av"></span><span id="me"></span><button id="out" class="link">로그아웃</button></div><div id="note">대화는 저장되고 AI의 학습에 쓰일 수 있어요.</div></div></aside><div id="shade" class="hide"></div>
+<aside id="side" class="hide"><div class="sh"><button id="new"><i>+</i>새 대화</button></div><div class="cap">최근 대화</div><div id="list"></div><div id="acct"><a id="adm" class="hide" href="/admin/">관리</a><button id="set">설정</button><div class="who"><span id="av"></span><span id="me"></span><button id="out" class="link">로그아웃</button></div><div id="note">대화는 저장되고 AI의 학습에 쓰일 수 있어요.</div></div></aside><div id="shade" class="hide"></div>
 <main><header><button id="menu" class="hide" aria-label="대화 목록">☰</button><h1>%NAME%</h1><span id="ver"></span><span id="ok">확인하는 중…</span></header><div id="st"></div>
 <div id="gate" class="hide"><div id="gh">%NAME%</div><div id="gm"></div><a id="gl" class="btn hide" href="/login">Google 계정으로 로그인</a><button id="out2" class="link hide">로그아웃</button><div id="ge"></div><div id="gn">대화와 계정 정보(이름·이메일)는 %WHERE% 저장되고, 대화는 AI의 학습에 쓰일 수 있습니다. 지운 대화는 그 뒤의 학습에 쓰이지 않습니다.</div></div>
 <div id="chat" class="hide new"><div id="log"><div id="hello"></div></div><div id="dock"><label class="box"><textarea id="q" rows="1" maxlength="2000" enterkeyhint="send" placeholder="오늘은 어떤 도움을 드릴까요?"></textarea><div class="bar"><span id="info"></span><button id="go" aria-label="보내기" disabled><svg class="a" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg><svg class="s" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg></button></div></label><div id="foot">AI의 답은 틀릴 수 있어요. 중요한 것은 한 번 더 확인해 주세요.</div></div></div></main>
-<dialog id="pf" aria-labelledby="pft"><h2 id="pft">내 기본값</h2><p>이 계정의 모든 물음에 적용돼요. 다른 사용자에게는 보이지 않고, 이 서비스가 돌아가는 컴퓨터에만 저장돼요. 성인 소설에는 적용되지 않아요.</p>
-<label class="f">부르는 이름<input id="pfc" maxlength="20" autocomplete="off" placeholder="예: 민수 님"></label>
-<div class="f">말투<div class="sg" id="pft1"><button type="button" data-v="polite">존댓말</button><button type="button" data-v="casual">반말</button></div></div>
-<div class="f">답의 길이<div class="sg" id="pfl"><button type="button" data-v="short">짧게</button><button type="button" data-v="long">자세히</button></div></div>
-<label class="f">나에 대해, 원하는 답<textarea id="pfa" rows="4" maxlength="300" placeholder="예: 카페를 운영해요. 어려운 말은 쉽게 풀어 주세요."></textarea></label><p><span id="pfn">0</span>/300자. 비밀번호나 주민등록번호 같은 정보는 적지 마세요. 길게 적으면 답이 늦어지고, 작은 AI라 빠뜨릴 수 있어요.</p>
-<div class="pe"><span id="pfs" role="status"></span><button type="button" id="pfx" class="link">닫기</button><button type="button" id="pfo" class="btn">저장</button></div></dialog>
+<dialog id="pf" aria-labelledby="pft"><h2 id="pft">설정</h2><label>기본 규칙<textarea id="pfa" rows="7" maxlength="300"></textarea></label><div class="pe"><span id="pfs" role="status"></span><button type="button" id="pfx" class="link">닫기</button><button type="button" id="pfo" class="btn">저장</button></div></dialog>
 <script>
 const $=i=>document.getElementById(i),show=(i,on)=>$(i).classList.toggle('hide',!on),NAME='%NAME%',SAY={q:'차례를 기다리는 중',b:'엔진을 작동 중',t:'생각하는 중'};let busy=false,sh=false,cid='',me=null,chats=[],ctl=null;
 const post=(p,b,s)=>fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:s});
 const HI='오늘은 어떤 도움을 드릴까요?|무엇을 도와드릴까요?|무엇이 궁금하세요?|어떤 이야기를 해 볼까요?|오늘은 무엇을 해 볼까요?|편하게 물어보세요|무엇부터 시작할까요?|어떤 생각을 하고 계세요?|오늘 하루는 어떠셨어요?|무엇이든 물어보세요|어떤 일을 같이 할까요?|궁금한 것을 적어 주세요|오늘의 고민은 무엇인가요?|어디서부터 도울까요?|무엇을 알아볼까요?|어떤 글을 써 볼까요?|계산할 것이 있나요?|번역할 글이 있나요?|요약할 글이 있나요?|어떤 코드를 짜 볼까요?|날짜를 세어 드릴까요?|무엇을 찾아 드릴까요?|오늘은 무엇이 필요하세요?|어떤 것을 정리해 드릴까요?|떠오르는 대로 적어 보세요|무슨 일을 도울까요?|한번 물어보시겠어요?|생각나는 것이 있나요?|무엇을 함께 풀어 볼까요?|어떤 질문이든 좋아요|천천히 적어 주세요|오늘은 뭘 만들어 볼까요?|막히는 곳이 있나요?|무엇을 설명해 드릴까요?|어떤 문장을 다듬을까요?|궁금증을 풀어 볼까요?|오늘도 잘 부탁드려요|다음엔 무엇을 할까요?|이어서 무엇을 할까요?|할 일을 같이 정리할까요?|아이디어가 필요하세요?|무엇을 비교해 볼까요?|어떤 계획을 세워 볼까요?|무엇을 적어 볼까요?|간단한 것부터 물어보세요|어려운 것도 괜찮아요|무엇을 확인해 드릴까요?|한 줄이면 충분해요|길게 적어도 좋아요|지금 필요한 건 무엇인가요?|오늘의 첫 질문은요?|어떤 낱말이 궁금하세요?|무엇을 배워 볼까요?|문제를 같이 풀어 볼까요?|글을 붙여 넣어 보세요|어떤 표현이 좋을까요?|무엇을 고쳐 드릴까요?|이름을 지어 드릴까요?|제목을 지어 드릴까요?|무슨 내용을 줄여 드릴까요?|며칠 남았는지 세어 볼까요?|얼마인지 계산해 볼까요?|영어로 바꿔 드릴까요?|한국어로 바꿔 드릴까요?|차근차근 해 볼까요?|오늘은 무슨 일이 있었나요?|무엇을 준비하고 계세요?|어떤 답이 필요하세요?|말씀만 하세요|듣고 있어요|준비됐어요, 물어보세요|여기 있어요, 말씀하세요|무엇이 필요하신가요?|어떻게 도와드릴까요?|이번엔 무엇을 해 볼까요?|궁금한 게 생겼나요?|새로운 질문이 있나요?|같이 생각해 볼까요?|어떤 주제로 얘기할까요?|무엇을 써 드릴까요?|인사말을 써 드릴까요?|메일 글을 다듬어 드릴까요?|목록으로 정리해 드릴까요?|쉬운 말로 풀어 드릴까요?|예를 들어 드릴까요?|순서를 정해 드릴까요?|한 가지만 물어봐도 돼요|오늘은 어떤 날인가요?|무엇을 따져 볼까요?|지금 무엇이 막막하세요?|가볍게 시작해 볼까요?|무엇을 골라 드릴까요?|장단점을 따져 볼까요?|어떤 숫자가 궁금하세요?|함수 하나 짜 드릴까요?|오류를 같이 볼까요?|무슨 뜻인지 알려 드릴까요?|짧게 답해 드릴까요?|하고 싶은 말을 적어 보세요|오늘도 함께해요'.split('|');function hi(){$('q').placeholder=HI[Math.floor(Math.random()*HI.length)]}
-function salute(){const h=new Date().getHours(),n=me&&me.call?', '+me.call:me&&me.name?', '+me.name+'님':'';$('hello').textContent=(h<5?'늦은 밤이네요':h<11?'좋은 아침이에요':h<17?'좋은 오후예요':h<22?'좋은 저녁이에요':'늦은 밤이네요')+n}
+function salute(){const h=new Date().getHours(),n=me&&me.name?', '+me.name+'님':'';$('hello').textContent=(h<5?'늦은 밤이네요':h<11?'좋은 아침이에요':h<17?'좋은 오후예요':h<22?'좋은 저녁이에요':'늦은 밤이네요')+n}
 function down(){const l=$('log');l.scrollTop=l.scrollHeight}
 function fit(){$('chat').classList.toggle('new',!$('log').querySelector('.m'));const g=$('go');g.classList.toggle('stop',busy);g.setAttribute('aria-label',busy?'중단':'보내기');g.disabled=!busy&&!$('q').value.trim()}
 function wipe(){for(const m of[...$('log').querySelectorAll('.m')])m.remove();fit()}
@@ -2485,10 +2469,9 @@ async function ask(){const q=$('q').value.trim();if(!q||busy)return;busy=true;ct
 async function boot(){const h=location.hash;if(h.includes('id_token=')||h.includes('error=')){const p=new URLSearchParams(h.slice(1));history.replaceState(null,'',location.pathname);
   if(p.get('id_token')){try{const r=await post('/auth',{id_token:p.get('id_token'),state:p.get('state')||''});if(!r.ok)$('ge').textContent=(await r.json()).msg||'로그인하지 못했습니다.'}catch(e){$('ge').textContent='연결이 끊겼습니다. 다시 로그인해 주세요.'}}}
  st();setInterval(()=>{if(!busy)st()},15000)}
-const seg=(i,v)=>{for(const b of $(i).querySelectorAll('button')){if(v)b.setAttribute('aria-pressed',b.dataset.v===v);else if(b.getAttribute('aria-pressed')==='true')return b.dataset.v}};
-async function pref(){let p;try{const r=await fetch('/pref');if(!r.ok)return st();p=await r.json()}catch(e){return}$('pfc').value=p.call;$('pfa').value=p.about;$('pfn').textContent=p.about.length;seg('pft1',p.tone);seg('pfl',p.size);$('pfs').textContent='';side(false);$('pf').showModal()}
-async function prefSave(){$('pfo').disabled=true;$('pfs').textContent='';try{const r=await post('/pref',{call:$('pfc').value,tone:seg('pft1'),size:seg('pfl'),about:$('pfa').value});const j=await r.json();if(!r.ok)throw Error(j.msg);if(me)me.call=j.pref.call;salute();$('pf').close()}catch(e){$('pfs').textContent='저장하지 못했어요. '+(e.message&&/[가-힣]/.test(e.message)?e.message:'잠시 뒤 다시 해 주세요.')}finally{$('pfo').disabled=false}}
-for(const i of['pft1','pfl'])$(i).onclick=e=>{if(e.target.dataset.v)seg(i,e.target.dataset.v)};$('set').onclick=pref;$('pfo').onclick=prefSave;$('pfx').onclick=()=>$('pf').close();$('pfa').oninput=()=>{$('pfn').textContent=$('pfa').value.length};
+async function pref(){let p;try{const r=await fetch('/pref');if(!r.ok)return st();p=await r.json()}catch(e){return}$('pfa').value=p.rules;$('pfs').textContent='';side(false);$('pf').showModal()}
+async function prefSave(){$('pfo').disabled=true;$('pfs').textContent='';try{const r=await post('/pref',{rules:$('pfa').value});if(!r.ok)throw 0;$('pf').close()}catch(e){$('pfs').textContent='저장하지 못했어요.'}finally{$('pfo').disabled=false}}
+$('set').onclick=pref;$('pfo').onclick=prefSave;$('pfx').onclick=()=>$('pf').close();
 $('go').onclick=e=>{e.preventDefault();busy?ctl&&ctl.abort():ask()};$('new').onclick=fresh;$('out').onclick=$('out2').onclick=out;$('menu').onclick=()=>side(true);$('shade').onclick=()=>side(false);
 $('q').onkeydown=e=>{sh=e.shiftKey};$('q').addEventListener('beforeinput',e=>{if(e.inputType==='insertLineBreak'&&!sh){e.preventDefault();ask()}});$('q').oninput=e=>{if(e.inputType==='insertLineBreak'&&!sh&&!$('q').value.trim())$('q').value='';grow()};hi();salute();boot();
 </script></body></html>"""
@@ -2576,7 +2559,6 @@ class Door(BaseHTTPRequestHandler):
         if path in ("/icon-192.png", "/icon-512.png"): return self.send(base64.b64decode(ICONS[path[6:9]]), "image/png")  # 앱으로 설치할 때 쓰는 그림
         if path == "/s":
             u = self.who(); me = {"name": u.get("name", ""), "email": u.get("email", ""), "ok": u.get("ok"), "admin": u["admin"]} if u else None
-            if u and (pref_get(u["sub"]) or {}).get("call"): me["call"] = pref_get(u["sub"])["call"]  # 인사말에 쓸 부르는 이름
             if u and u["admin"]: me["pending"] = sum(1 for x in door_users() if x["ok"] is None and not x["admin"])
             return self.send({"svr": VERSION, "name": c["name"], "login": bool(c["google"]), "wait": DOOR["n"], "busy": running(), "theme": c["theme"], "adult": c["adult"], "user": me})
         if path == "/login":  # 구글 로그인 화면으로 보낸다. 돌아올 때 이 브라우저가 맞는지 보려고 state와 nonce를 쿠키에 잠깐 둔다
@@ -2593,8 +2575,8 @@ class Door(BaseHTTPRequestHandler):
             try: ds = cloud_devices() if cloud_conf() else None
             except OSError: ds = None
             return self.send({"on": bool(cloud_conf()), "devices": ds})
-        if path == "/pref":  # 로그인한 계정 자신의 기본값만 내준다
-            u = self.who(); return self.send(pref_get(u["sub"]) or {"call": "", "tone": "polite", "size": "short", "about": ""}) if u and u.get("ok") is True else self.send({}, code=401)
+        if path == "/pref":  # 로그인한 계정 자신의 기본 규칙만 내준다
+            u = self.who(); return self.send({"rules": pref_get(u["sub"])}) if u and u.get("ok") is True else self.send({}, code=401)
         if path in ("/chats", "/chat"):
             u = self.who()
             if not u or u.get("ok") is not True: return self.send({}, code=401)
@@ -2636,8 +2618,8 @@ class Door(BaseHTTPRequestHandler):
             try: return self.send({"ok": bool(cloud_conf()) and cloud_approve(d.get("id"), d.get("ok"))})
             except OSError: return self.send({"ok": False})
         if u.get("ok") is not True: return self.send({"ok": False, "msg": "승인을 기다리는 중입니다."}, code=403)
-        if self.path == "/pref":  # 자기 기본값을 적는다. 누구의 것인지는 로그인으로만 정한다
-            p = pref_set(u["sub"], d); return self.send({"ok": True, "pref": p}) if p else self.send({"ok": False, "msg": f"이름은 {PREFSET['call']}자, 나에 대해 칸은 {PREFSET['about']}자까지 적을 수 있어요."}, code=400)
+        if self.path == "/pref":  # 자기 기본 규칙을 적는다. 누구의 것인지는 로그인으로만 정한다
+            p = pref_set(u["sub"], d.get("rules")); return self.send({"ok": True, "rules": p}) if p is not None else self.send({"ok": False, "msg": f"{RULEMAX}자까지 적을 수 있어요."}, code=400)
         if self.path == "/del":
             f = chat_file(u["sub"], d.get("id"))
             try: f and f.unlink()

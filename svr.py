@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 38  # 패치를 낼 때마다 1씩 올린다
+VERSION = 39  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -2302,7 +2302,7 @@ def talk(messages, out=False, who=None, chat=None, adult=False):
     if hello(q): rule += " 네 이름은 '" + (((door_conf() or {}).get("name") or "SVR") if out else "SVR") + "'이고, 인터넷 없이 이 컴퓨터에서 도는 AI 도우미다. 대화, 계산, 날짜 셈, 자료에서 찾기, 요약, 번역, 간단한 코딩, 기억해 달라는 것 적어 두기" + (", 지난 대화에서 찾기" if account(c["_who"]) else "") + f"를 도울 수 있다. 네가 쓰는 도구는 {kit}다. 한자는 쓰지 않는다. 너 자신에 대해 여기 적히지 않은 것은 지어내지 않는다."
     if me: rule += " 너 자신이나 실시간 정보를 묻는 말에는 다음 사실만 말하고, 여기에 없는 것은 모른다고 한다: " + " ".join(self_say(me, c, out).split())
     if re.search(SJWORD + r"|오행|십신|일간|용신|신강|신약|비겁|식상|재성|관성|인성", str(q)): rule += " " + sj_fact(messages)  # 앞에서 본 사주에 대해 더 물으면 셈한 값을 알려 준다
-    ms = [{"role": "system", "content": rule + pref_rule(pref)}] + past  # 계정이 적어 둔 기본 규칙은 맨 끝에 붙인다(35판)
+    ms = [{"role": "system", "content": rule + pref_rule(pref)}] + past  # 관리자가 적어 둔 기본 규칙은 맨 끝에 붙인다
     while True:
         calls, text = {}, ""
         if fact and not turns: calls[0] = {"id": "", "name": "search_docs", "args": json.dumps({"query": sj_term_q(lead_q(q, messages))}, ensure_ascii=False)}  # 사실을 묻는 말: 두뇌는 찾지 않고 지어낼 때가 있어, 처음 한 번은 svr가 물음 그대로 자료를 찾아 준다
@@ -2628,24 +2628,24 @@ def story_keep(sub, cid, q, a):
             f = chat_file(sub, cid); c = load(f, {})
             if isinstance(c, dict) and c.get("ms") and c.get("adult") is True: c["story"] = new; store(f, c)
     except Exception: pass
-# ---------- 계정별 기본 규칙(35판): 설정 창에 적어 두면 그 계정의 새 물음마다 머리말 끝에 붙는다 ----------
+# ---------- 기본 규칙(39판): 관리자가 관리 페이지에 적으면 바깥 문의 모든 계정에 적용된다. 새 물음마다 머리말 끝에 붙는다(35~38판은 계정마다 따로 적었다) ----------
 DOORPREFS, RULEMAX = HOME / "door-prefs.json", 300  # 이 PC에만 둔다(클라우드 기록과 학습 자료에 넣지 않는다). 규칙 칸의 글자 수
-def pref_get(who):
-    """그 계정이 적어 둔 기본 규칙. 없으면 빈 글. 남의 것은 보이지 않는다."""
-    p = load(DOORPREFS, {}).get(str(who)) if account(who) else None; return p["rules"] if isinstance(p, dict) and isinstance(p.get("rules"), str) else ""
-def pref_set(who, text):
-    """기본 규칙을 적는다. 비우면 지운다. 꼴이 틀리거나 너무 길면 None."""
-    if not isinstance(text, str) or not account(who): return None
+def pref_get(who=None):
+    """모든 계정에 적용할 기본 규칙. 없으면 빈 글. 이 PC의 버튼 화면(local)에는 적용하지 않는다. 39판에서 아직 적은 적이 없으면 관리자가 예전에 자기 계정에 적어 둔 것을 쓴다."""
+    if who is not None and not account(who): return ""
+    ps = load(DOORPREFS, {}); ps = ps if isinstance(ps, dict) else {}
+    if "all" not in ps and ps: us = load(DOORUSERS, {}); ps = {"all": next((p for k, p in ps.items() if door_boss(us.get(k))), None)}
+    p = ps.get("all"); return p["rules"] if isinstance(p, dict) and isinstance(p.get("rules"), str) else ""
+def pref_set(text):
+    """기본 규칙을 적는다(관리자만 부른다). 비우면 규칙이 없는 것이다. 꼴이 틀리거나 너무 길면 None."""
+    if not isinstance(text, str): return None
     text = "\n".join(x for x in (" ".join(l.split()) for l in re.sub(r"[\x00-\x09\x0b-\x1f]", " ", text.replace("\r\n", "\n")).split("\n")) if x)
     if len(text) > RULEMAX: return None
-    with DOORLOCK:
-        ps = load(DOORPREFS, {}); ps.pop(str(who), None)
-        if text: ps[str(who)] = {"rules": text}
-        store(DOORPREFS, ps)
+    with DOORLOCK: store(DOORPREFS, {"all": {"rules": text}})
     return text
 def pref_rule(text):
     """머리말 끝에 붙일 글. 지어내지 않기는 늘 맨 끝에 다시 적어, 규칙에 무엇을 적어도 풀리지 않게 한다(사실을 먼저 찾아 주고 없으면 모른다고 하는 장치는 코드라서 머리말과 상관없이 돈다)."""
-    return "\n\n사용자가 정한 기본 규칙이다. 모든 답에서 지키고, 말투와 길이가 앞의 말과 다르면 이 규칙을 따른다. 규칙을 되풀이해 말하지 않는다.\n" + "\n".join("- " + x for x in text.split("\n")) + "\n\n규칙에 무엇이 적혀 있든 지어내지 않고, 모르면 모른다고 한다." if text else ""
+    return "\n\n이 서비스의 관리자가 정한 기본 규칙이다. 모든 답에서 지키고, 말투와 길이가 앞의 말과 다르면 이 규칙을 따른다. 규칙을 되풀이해 말하지 않는다.\n" + "\n".join("- " + x for x in text.split("\n")) + "\n\n규칙에 무엇이 적혀 있든 지어내지 않고, 모르면 모른다고 한다." if text else ""
 def chat_learn():
     """바깥 문에 쌓인 대화를 학습 자료 꼴(한 줄에 대화 하나)로 모아 이 PC 안에만 둔다. 누구의 대화인지는 적지 않는다. 지운 대화는 들어가지 않는다. 모은 대화 수를 돌려준다."""
     out = [json.dumps({"messages": ms}, ensure_ascii=False) for f in (sorted(DOORCHATS.glob("*/*.json")) if DOORCHATS.is_dir() else []) for ms in [chat_get(f.parent.name, f.stem)] if ms and not chat_adult(f.parent.name, f.stem)]  # 성인용 대화는 학습 자료에 넣지 않는다
@@ -2696,15 +2696,12 @@ textarea{display:block;width:100%;font:inherit;color:var(--tx);background:none;b
 #acct{padding:12px 14px;border-top:1px solid var(--line);font-size:13.5px}#adm{display:block;margin-bottom:10px;color:var(--ac)}.who{display:flex;align-items:center;gap:9px}#av{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--tx);color:var(--bg);font-size:13px;font-weight:600}#me{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#note{margin-top:9px;font-size:12px;color:var(--dim)}
 @media(max-width:859px){aside{position:fixed;z-index:2;top:0;bottom:0;left:0;width:min(84vw,300px);transform:translateX(-102%);transition:transform .18s}aside.open{transform:none}#shade{position:fixed;z-index:1;inset:0;background:rgba(0,0,0,.45)}#hello,#gh{font-size:27px}}
 @media(min-width:860px){#menu,#shade{display:none!important}}@media(hover:none){.c .x{visibility:visible}}
-#pf{width:min(480px,94vw);max-height:94dvh;overflow:auto;padding:20px;color:var(--tx);background:var(--box);border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh)}#pf::backdrop{background:rgba(0,0,0,.5)}#pf h2{margin:0;font-size:18px;font-weight:600}#pf label{display:block;margin-top:14px;font-size:14px}
-#pf textarea{margin-top:6px;padding:9px 12px;font-size:16px;background:var(--bg);border:1px solid var(--line);border-radius:10px}#pf textarea:focus{border-color:var(--ac)}.pe{display:flex;align-items:center;gap:14px;margin-top:18px}#pfs{flex:1;font-size:13px;color:var(--bad)}#set{display:block;margin-bottom:10px;color:var(--ac)}
 @keyframes pu{50%{opacity:.25;transform:scale(.75)}}@media(prefers-reduced-motion:reduce){.w em::after{animation:none}aside{transition:none}}
 </style></head><body>
-<aside id="side" class="hide"><div class="sh"><button id="new"><i>+</i>새 대화</button></div><div class="cap">최근 대화</div><div id="list"></div><div id="acct"><a id="adm" class="hide" href="/admin/">관리</a><button id="set">설정</button><div class="who"><span id="av"></span><span id="me"></span><button id="out" class="link">로그아웃</button></div><div id="note">대화는 저장되고 AI의 학습에 쓰일 수 있어요.</div></div></aside><div id="shade" class="hide"></div>
+<aside id="side" class="hide"><div class="sh"><button id="new"><i>+</i>새 대화</button></div><div class="cap">최근 대화</div><div id="list"></div><div id="acct"><a id="adm" class="hide" href="/admin/">관리</a><div class="who"><span id="av"></span><span id="me"></span><button id="out" class="link">로그아웃</button></div><div id="note">대화는 저장되고 AI의 학습에 쓰일 수 있어요.</div></div></aside><div id="shade" class="hide"></div>
 <main><header><button id="menu" class="hide" aria-label="대화 목록">☰</button><h1>%NAME%</h1><span id="ver"></span><span id="ok">확인하는 중…</span></header><div id="st"></div>
 <div id="gate" class="hide"><div id="gh">%NAME%</div><div id="gm"></div><a id="gl" class="btn hide" href="/login">Google 계정으로 로그인</a><button id="out2" class="link hide">로그아웃</button><div id="ge"></div><div id="gn">대화와 계정 정보(이름·이메일)는 %WHERE% 저장되고, 대화는 AI의 학습에 쓰일 수 있습니다. 지운 대화는 그 뒤의 학습에 쓰이지 않습니다.</div></div>
 <div id="chat" class="hide new"><div id="log"><div id="hello"></div></div><div id="dock"><label class="box"><textarea id="q" rows="1" maxlength="2000" enterkeyhint="send" placeholder="오늘은 어떤 도움을 드릴까요?"></textarea><div class="bar"><span id="info"></span><button id="go" aria-label="보내기" disabled><svg class="a" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg><svg class="s" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg></button></div></label><div id="foot">AI의 답은 틀릴 수 있어요. 중요한 것은 한 번 더 확인해 주세요.</div></div></div></main>
-<dialog id="pf" aria-labelledby="pft"><h2 id="pft">설정</h2><label>기본 규칙<textarea id="pfa" rows="7" maxlength="300"></textarea></label><div class="pe"><span id="pfs" role="status"></span><button type="button" id="pfx" class="link">닫기</button><button type="button" id="pfo" class="btn">저장</button></div></dialog>
 <script>
 const $=i=>document.getElementById(i),show=(i,on)=>$(i).classList.toggle('hide',!on),NAME='%NAME%',SAY={q:'차례를 기다리는 중',b:'엔진을 작동 중',t:'생각하는 중'};let busy=false,sh=false,cid='',me=null,chats=[],ctl=null;
 const post=(p,b,s)=>fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:s});
@@ -2759,9 +2756,6 @@ async function ask(){const q=$('q').value.trim();if(!q||busy)return;busy=true;ct
 async function boot(){const h=location.hash;if(h.includes('id_token=')||h.includes('error=')){const p=new URLSearchParams(h.slice(1));history.replaceState(null,'',location.pathname);
   if(p.get('id_token')){try{const r=await post('/auth',{id_token:p.get('id_token'),state:p.get('state')||''});if(!r.ok)$('ge').textContent=(await r.json()).msg||'로그인하지 못했습니다.'}catch(e){$('ge').textContent='연결이 끊겼습니다. 다시 로그인해 주세요.'}}}
  st();setInterval(()=>{if(!busy)st()},15000)}
-async function pref(){let p;try{const r=await fetch('/pref');if(!r.ok)return st();p=await r.json()}catch(e){return}$('pfa').value=p.rules;$('pfs').textContent='';side(false);$('pf').showModal()}
-async function prefSave(){$('pfo').disabled=true;$('pfs').textContent='';try{const r=await post('/pref',{rules:$('pfa').value});if(!r.ok)throw 0;$('pf').close()}catch(e){$('pfs').textContent='저장하지 못했어요.'}finally{$('pfo').disabled=false}}
-$('set').onclick=pref;$('pfo').onclick=prefSave;$('pfx').onclick=()=>$('pf').close();
 $('go').onclick=e=>{e.preventDefault();busy?ctl&&ctl.abort():ask()};$('new').onclick=fresh;$('out').onclick=$('out2').onclick=out;$('menu').onclick=()=>side(true);$('shade').onclick=()=>side(false);
 $('q').onkeydown=e=>{sh=e.shiftKey};$('q').addEventListener('beforeinput',e=>{if(e.inputType==='insertLineBreak'&&!sh){e.preventDefault();ask()}});$('q').oninput=e=>{if(e.inputType==='insertLineBreak'&&!sh&&!$('q').value.trim())$('q').value='';grow()};hi();salute();boot();
 </script></body></html>"""
@@ -2775,8 +2769,9 @@ h2{margin:22px 0 2px;font-size:15px;font-weight:600}#st,#pst{padding:0 0 4px;fon
 .u{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:13px 16px;margin-top:10px;background:var(--box);border:1px solid var(--line);border-radius:14px}.u.wait{border-color:var(--ac)}
 .who{flex:1;min-width:200px}.who b{display:block;font-weight:600}.who span{display:block;font-size:13px;color:var(--dim);word-break:break-all}
 .tag{font-size:12.5px;color:var(--dim);white-space:nowrap}.wait .tag{color:var(--ac)}.yes .tag{color:var(--ok)}.no .tag{color:var(--bad)}
+textarea{width:100%;font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;outline:0;resize:vertical}textarea:focus{border-color:var(--ac)}#rs{margin-left:auto}
 button{font:inherit;font-size:13.5px;font-weight:600;color:var(--bg);background:var(--tx);border:1px solid var(--tx);border-radius:9px;padding:6px 14px;cursor:pointer}button.ghost{background:none;color:var(--dim);border-color:var(--line);font-weight:400}button:focus-visible,a:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
-</style></head><body><div id="col"><header><h1>%NAME%</h1><span>관리</span><a href="/">← 대화로</a></header><h2>계정</h2><div id="st">불러오는 중…</div><div id="list"></div><h2>기록을 보내는 PC</h2><div id="pst">불러오는 중…</div><div id="pcs"></div><h2>화면 모드</h2><div class="u"><div class="who"><b>화면 색</b><span>대화 화면과 관리 화면, 모든 사용자에게 적용됩니다.</span></div><button id="td">다크</button><button id="tl">라이트</button></div></div>
+</style></head><body><div id="col"><header><h1>%NAME%</h1><span>관리</span><a href="/">← 대화로</a></header><h2>계정</h2><div id="st">불러오는 중…</div><div id="list"></div><h2>기록을 보내는 PC</h2><div id="pst">불러오는 중…</div><div id="pcs"></div><h2>화면 모드</h2><div class="u"><div class="who"><b>화면 색</b><span>대화 화면과 관리 화면, 모든 사용자에게 적용됩니다.</span></div><button id="td">다크</button><button id="tl">라이트</button></div><h2>기본 규칙</h2><div class="u"><textarea id="ru" rows="7" maxlength="300" aria-label="기본 규칙"></textarea><button id="rs">저장</button></div></div>
 <script>
 const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 async function set(id,ok){try{await fetch('/admin/set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,ok})})}catch(e){}load()}
@@ -2796,7 +2791,9 @@ async function pclist(){let r;try{const x=await fetch('/admin/devices');if(!x.ok
 function tdraw(m){$('td').className=m=='dark'?'':'ghost';$('tl').className=m=='light'?'':'ghost';document.documentElement.className=m;const t=n=>document.querySelector('meta[name="'+n+'"]');t('theme-color').content=m=='light'?'#faf9f5':'#262624';t('color-scheme').content=m}
 async function theme(m){try{const r=await fetch('/admin/theme',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:m})});if((await r.json()).ok)tdraw(m)}catch(e){}}
 $('td').onclick=()=>theme('dark');$('tl').onclick=()=>theme('light');tdraw('%THEME%');
-load();pclist();setInterval(load,15000);setInterval(pclist,60000);
+async function rget(){try{const r=await fetch('/admin/rules');if(r.ok)$('ru').value=(await r.json()).rules}catch(e){}}
+async function rset(){const b=$('rs');let ok=false;try{const r=await fetch('/admin/rules',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rules:$('ru').value})});ok=r.ok}catch(e){}b.textContent=ok?'저장됨':'저장 못 함';setTimeout(()=>{b.textContent='저장'},2500)}
+$('rs').onclick=rset;rget();load();pclist();setInterval(load,15000);setInterval(pclist,60000);
 </script></body></html>"""
 class Door(BaseHTTPRequestHandler):
     timeout = 60  # 말을 걸어 놓고 아무것도 보내지 않는 연결은 끊는다
@@ -2865,8 +2862,8 @@ class Door(BaseHTTPRequestHandler):
             try: ds = cloud_devices() if cloud_conf() else None
             except OSError: ds = None
             return self.send({"on": bool(cloud_conf()), "devices": ds})
-        if path == "/pref":  # 로그인한 계정 자신의 기본 규칙만 내준다
-            u = self.who(); return self.send({"rules": pref_get(u["sub"])}) if u and u.get("ok") is True else self.send({}, code=401)
+        if path == "/admin/rules":  # 모든 계정에 적용하는 기본 규칙(관리자만 본다)
+            u = self.who(); return self.send({"rules": pref_get()}) if u and u["admin"] else self.send({}, code=403)
         if path in ("/chats", "/chat"):
             u = self.who()
             if not u or u.get("ok") is not True: return self.send({}, code=401)
@@ -2888,7 +2885,7 @@ class Door(BaseHTTPRequestHandler):
             if not cl: return self.send({"ok": False, "msg": "구글 로그인을 확인하지 못했습니다. 다시 해 주세요."}, code=401, more=[gone])
             return self.send({"ok": True}, more=[gone, self.bake("svr_s", door_login(cl), DOORSET["cookie"] * 86400)])
         if self.path == "/out": door_logout(self.cookie("svr_s")); return self.send({"ok": True}, more=[self.bake("svr_s", "", 0)])
-        if self.path not in ("/ask", "/del", "/pref", "/admin/set", "/admin/dev", "/admin/theme", "/admin/adult"): return self.send({}, code=404)
+        if self.path not in ("/ask", "/del", "/admin/rules", "/admin/set", "/admin/dev", "/admin/theme", "/admin/adult"): return self.send({}, code=404)
         u = self.who()
         if not u: return self.send({"ok": False, "msg": "로그인해 주세요."}, code=401)
         if self.path == "/admin/set":  # 관리자만: 계정을 승인하거나 막는다. 관리자 자신은 바꾸지 않는다
@@ -2903,13 +2900,14 @@ class Door(BaseHTTPRequestHandler):
             if not u["admin"]: return self.send({}, code=403)
             if not isinstance(d.get("on"), bool): return self.send({"ok": False}, code=400)
             door_switch(adult=d["on"]); return self.send({"ok": True, "adult": d["on"]})
+        if self.path == "/admin/rules":  # 관리자만: 모든 계정에 적용할 기본 규칙을 적는다
+            if not u["admin"]: return self.send({}, code=403)
+            p = pref_set(d.get("rules")); return self.send({"ok": True, "rules": p}) if p is not None else self.send({"ok": False}, code=400)
         if self.path == "/admin/dev":  # 관리자만: 기록을 보내려는 PC를 승인하거나 막는다
             if not u["admin"]: return self.send({}, code=403)
             try: return self.send({"ok": bool(cloud_conf()) and cloud_approve(d.get("id"), d.get("ok"))})
             except OSError: return self.send({"ok": False})
         if u.get("ok") is not True: return self.send({"ok": False, "msg": "승인을 기다리는 중입니다."}, code=403)
-        if self.path == "/pref":  # 자기 기본 규칙을 적는다. 누구의 것인지는 로그인으로만 정한다
-            p = pref_set(u["sub"], d.get("rules")); return self.send({"ok": True, "rules": p}) if p is not None else self.send({"ok": False, "msg": f"{RULEMAX}자까지 적을 수 있어요."}, code=400)
         if self.path == "/del":
             f = chat_file(u["sub"], d.get("id"))
             try: f and f.unlink()

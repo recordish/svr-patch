@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 20  # 패치를 낼 때마다 1씩 올린다
+VERSION = 21  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -2144,6 +2144,10 @@ def door_conf(c=None):
 def door_page(html, c):
     """화면에 이름과 화면 색(관리자 페이지에서 고른 다크·라이트)을 넣는다."""
     return html.replace("%NAME%", c["name"]).replace("%THEME%", c["theme"]).replace("%TBG%", "#faf9f5" if c["theme"] == "light" else "#262624").replace("%ADULT%", "1" if c.get("adult") else "0")
+def door_manifest(c):
+    """웹 앱 안내문(21판): 크롬에서 '앱 설치'로 깐 화면이 주소창 없이 전체화면으로 열리게 한다(전체화면은 안드로이드에서 되고, PC 크롬은 주소창 없는 창으로 연다). 이름과 바탕색은 설정을 따른다."""
+    bg = "#faf9f5" if c["theme"] == "light" else "#262624"
+    return {"name": c["name"], "short_name": c["name"], "id": "/", "start_url": "/", "scope": "/", "display": "fullscreen", "lang": "ko", "background_color": bg, "theme_color": bg, "icons": [{"src": "/favicon.svg", "type": "image/svg+xml", "sizes": "any", "purpose": "any"}]}
 def b64u(s): return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 def google_keys(fresh=False):
     """구글이 신분 토큰에 서명할 때 쓰는 공개 열쇠들. 한 시간에 한 번만 받아 온다."""
@@ -2240,7 +2244,7 @@ def door_switch(on=None, reset=False, **k):
     for x, ok in (("approve", True), ("block", False)):
         if isinstance(k.get(x), str): door_user(k[x], ok)
     return door_info()
-OUTPAGE = r"""<!DOCTYPE html><html lang="ko" class="%THEME%"><head><meta charset="utf-8"><title>%NAME%</title><meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content"><meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="%THEME%"><meta name="theme-color" content="%TBG%"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><style>
+OUTPAGE = r"""<!DOCTYPE html><html lang="ko" class="%THEME%"><head><meta charset="utf-8"><title>%NAME%</title><meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content"><meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="%THEME%"><meta name="theme-color" content="%TBG%"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="manifest" href="/manifest.webmanifest"><style>
 :root{color-scheme:dark;--bg:#262624;--side:#1f1e1d;--tx:#f0eee6;--dim:#a6a39a;--line:#3f3e3a;--box:#30302e;--hi:#3a3936;--ac:#d97757;--bad:#f08a7c;--ok:#7fc494;--sh:0 4px 20px rgba(0,0,0,.25)}
 :root.light{color-scheme:light;--bg:#faf9f5;--side:#f0eee6;--tx:#1f1e1d;--dim:#73726c;--line:#e0ddd1;--box:#fff;--hi:#e8e6dc;--ac:#c96442;--bad:#b53333;--ok:#3c7a4a;--sh:0 4px 20px rgba(0,0,0,.07)}
 *{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg)}
@@ -2382,7 +2386,7 @@ class Door(BaseHTTPRequestHandler):
         hs = [("Content-Type", kind + "; charset=utf-8"), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer"), ("X-Robots-Tag", "noindex, nofollow")] + list(more)
         if n is not None: hs.append(("Content-Length", str(n)))
         if o and o == self.conf()["origin"]: hs += [("Access-Control-Allow-Origin", o), ("Vary", "Origin"), ("Access-Control-Expose-Headers", "X-Chat")]
-        if kind == "text/html": hs.append(("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'"))
+        if kind == "text/html": hs.append(("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'"))
         for k, v in hs: self.send_header(k, v)
         self.end_headers()
     def send(self, body, kind="application/json", code=200, more=()):
@@ -2402,6 +2406,7 @@ class Door(BaseHTTPRequestHandler):
         c = self.conf(); path, _, q = self.path.partition("?")
         if path == "/": return self.send(door_page(OUTPAGE, c).replace("%WHERE%", DOORSET["where"][bool(cloud_conf())]), "text/html")
         if path == "/favicon.svg": return self.send(FAVICON, "image/svg+xml")
+        if path == "/manifest.webmanifest": return self.send(door_manifest(c), "application/manifest+json")
         if path == "/s":
             u = self.who(); me = {"name": u.get("name", ""), "email": u.get("email", ""), "ok": u.get("ok"), "admin": u["admin"]} if u else None
             if u and u["admin"]: me["pending"] = sum(1 for x in door_users() if x["ok"] is None and not x["admin"])

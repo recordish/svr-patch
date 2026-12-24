@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 26  # 패치를 낼 때마다 1씩 올린다
+VERSION = 27  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1428,10 +1428,11 @@ def search_docs(query, c=None):
         key = bits(" ".join([min(f, key=len) for f in wiki_words(query)] + en)); hits = sorted(((sum(g in re.sub(r"\s+", "", (o[1] + o[2]).lower()) for g in key), o) for o in best), key=lambda x: -x[0])
         near = [o for i, (m, o) in enumerate(hits) if m >= (1 if i == 0 else max(2, len(key) // 3))][:max(top - 1, 1)]; wiki = search_wiki(wk, query, top - len(near), knob("wiki_chars", c), not near)
         if near or wiki: res = [f"[{n}] {p}" for _, n, p in near] + wiki
-    res = [f"[{n}] {p}" for _, n, p in best] if res is None else res; extra = []
+    own = len(near) if res is not None else len(best); res = [f"[{n}] {p}" for _, n, p in best] if res is None else res; first, extra = [], []
     for f, name, lang in more:  # 더 받아 둔 자료 파일(영어 자료는 영어 낱말로 찾는다): 모두 합쳐 정한 수까지. 찾은 것이 있으면 앞의 토막들은 한 자리를 내준다
-        if len(extra) < knob("more_parts", c): extra += more_find(f, name, lang, query, en, knob("more_parts", c) - len(extra), knob("wiki_chars", c))
-    if extra: res = res[:max(top - 1, 1)] + extra
+        left = knob("more_parts", c) - len(first) - len(extra)
+        if left > 0: (first if lang != "en" else extra).extend(more_find(f, name, lang, query, en, left, knob("wiki_chars", c)))
+    if first or extra: res = res[:max(top - 1, 1)]; own = min(own, len(res)); res = res[:own] + first + res[own:] + extra  # 한국어 자료 파일은 제목이 맞는 문서가 있을 때만 나오므로 위키백과보다 앞에 둔다(27판. 자료 폴더의 글이 맨 앞인 것은 그대로)
     return "\n".join(res) or ("자료에 없음" if q else "찾을 낱말이 없음")
 # 받아 둔 위키백과: 위키백과 원본(.zim)을 찾기 좋게 옮겨 담은 파일(ko_top.db)을 읽기만 한다. 파일이 없으면 아무 일도 하지 않는다. 인터넷에 나가지 않는다.
 WIKI_ENDS = ("에서는", "으로는", "에서의", "이라는", "에서", "에게", "한테", "으로", "부터", "까지", "처럼", "보다", "이란", "이라", "이며", "이고", "이다", "과의", "와의", "은", "는", "이", "가", "을", "를", "의", "에", "로", "와", "과", "도", "만", "란", "야")  # 낱말 끝에서 떼어 볼 말
@@ -1453,10 +1454,11 @@ def wiki_cut(text, n):
     if len(text) <= n: return text.strip(), ""
     a = text.rfind("다. ", 0, n); m = max(a + 2 if a >= 0 else -1, text.rfind("\n", 0, n)); m = m if m >= n // 3 else n
     return text[:m].strip(), text[m:].strip()
-def wiki_find(db, q, k=3, size=800, loose=True):
+def wiki_find(db, q, k=3, size=800, loose=True, one=False):
     """물음에 맞는 토막을 k개까지 (어떻게 찾았나, 토막 번호, 문서 제목, 갈래, 글)로 돌려준다. 글은 size자까지.
     물음에서 문서 제목(또는 넘겨주기 이름)과 같은 첫 낱말을 그 물음의 문서로 본다. 그 문서의 머리글(줄글)과 정보 상자에서 물음에 맞는 줄을 한 토막으로 먼저 주고,
-    나머지 낱말이 많이 겹치는 토막을 둘까지 준다. 남는 자리는 그 낱말과 나머지 낱말이 함께 든 토막을 온 문서에서 찾아 채운다(없는 것을 물었을 때 엉뚱한 글을 줄인다)."""
+    나머지 낱말이 많이 겹치는 토막을 둘까지 준다. 남는 자리는 그 낱말과 나머지 낱말이 함께 든 토막을 온 문서에서 찾아 채운다(없는 것을 물었을 때 엉뚱한 글을 줄인다).
+    one이면 '간 위치', '뼈 개수'처럼 다른 낱말과 같이 온 한 글자 낱말도, 물음의 다른 낱말이 모두 그 문서에 있을 때 제목으로 친다(더 받아 둔 자료 파일에서만 쓴다)."""
     ws, hit, seen, at = wiki_words(q), [], set(), None
     def add(how, r):
         if r[0] not in seen and len(hit) < k: seen.add(r[0]); hit.append((how, *r[:3], r[3][:size].strip()))
@@ -1465,6 +1467,11 @@ def wiki_find(db, q, k=3, size=800, loose=True):
             r = None if len(f) < 2 and len(ws) > 1 else db.execute("select id from doc where title=? limit 1", (f,)).fetchone() or db.execute("select doc from alias where name=? limit 1", (f,)).fetchone()
             if r: at = (i, r[0]); break
         if at: break
+    for i, forms in enumerate(ws if one and not at and len(ws) > 1 else []):
+        r = len(forms[0]) == 1 and (db.execute("select id from doc where title=? limit 1", (forms[0],)).fetchone() or db.execute("select doc from alias where name=? limit 1", (forms[0],)).fetchone())
+        if r:
+            whole = "".join(x for p in db.execute("select title, sec, body from part where doc=?", (r[0],)) for x in p).replace(" ", "")
+            if all(any(f in whole for f in fs) for j, fs in enumerate(ws) if j != i): at = (i, r[0]); break
     parts = db.execute("select id, title, sec, body from part where doc=? order by id", (at[1],)).fetchall() if at else []
     if at and at[0] and parts:  # 뒤쪽 낱말이 제목과 같아도, 앞의 낱말이 그 문서에 하나도 없으면 물음의 문서가 아니다(예: '김치찌개 끓이는 방법'의 '방법')
         whole = "".join(p[3] for p in parts).replace(" ", "")
@@ -1628,7 +1635,7 @@ def more_find(f, name, lang, query, en, k, size):
     try:
         import sqlite3
         db = sqlite3.connect(f.as_uri() + "?mode=ro", uri=True)
-        try: return [f"[{name}: {(t + ' - ' + s if s else t).replace(']', ')')}] " + b.replace("\n[", "\n [") for _, _, t, s, b in (en_find(db, en, k, size) if lang == "en" else wiki_find(db, query, k, size, False))]
+        try: return [f"[{name}: {(t + ' - ' + s if s else t).replace(']', ')')}] " + b.replace("\n[", "\n [") for _, _, t, s, b in (en_find(db, en, k, size) if lang == "en" else wiki_find(db, query, k, size, False, True))]
         finally: db.close()
     except Exception: return []
 # ---------- 줄임말과 새말: 작은 두뇌가 모르는 말은 뜻을 머리말로 알려 준다 ----------
@@ -1896,12 +1903,30 @@ def adult_cut(text):
     for m in re.finditer(MINORS, t, re.I):
         if re.search(SEXY, t[max(0, m.start() - ADULTNEAR):m.end() + ADULTNEAR], re.I): return m.group(0).strip()
     return ""
-def adult_talk(messages, c):
-    """성인 소설의 답: 도구도 자료 찾기도 없이 소설가 머리말로만 쓴다. 부탁한 말(과 그 뒤에 이어 달라고 한 말)에 막는 것이 있으면 두뇌를 켜지 않고, 쓰는 글에 미성년자로 볼 인물의 성적인 장면이 나오면 그 자리에서 멈추고 지운다. 막은 물음과 지운 글은 대화에 남지 않는다(Halt)."""
+STORYSET = {"chars": 700, "tokens": 420, "temp": 0.2, "read": 1800, "ask": 300}  # 적어 두는 설정의 글자 수, 그것을 받을 때의 길이(토큰)와 온도, 새로 쓴 대목에서 읽는 글자 수, 독자의 주문에서 읽는 글자 수
+STORYRULE = ("너는 성인 소설의 편집자다. 독자와 소설가가 함께 쓰는 소설의 설정을 적어 두는 일만 한다. 아래의 '적어 둔 것'을 '새로 쓴 대목'에 맞게 고쳐서 다음 꼴로만 적는다.\n"
+             "인물: 한 사람에 한 줄씩. 이름(나이, 직업, 생김새, 성격, 다른 인물과의 관계)\n배경: 때와 곳\n줄거리: 지금까지 일어난 일을 다섯 문장 안쪽으로, 담담하게\n"
+             "이미 적힌 이름과 설정은 바꾸지 않는다(독자가 바꿔 달라고 한 것만 바꾼다). 글에 없는 것은 지어내지 않는다. 인사말이나 설명 없이 위의 꼴만, 600자 안쪽으로 적는다.")
+def story_note(old, q, a, stop=None):
+    """소설 대화에 적어 두는 설정(인물·배경·줄거리)을 새로 쓴 대목에 맞게 고쳐 받는다(27판). 두뇌가 정한 꼴로 내놓지 않으면(거절, 빈 글) 예전 것을 그대로 돌려준다. stop()이 참이 되면(다음 물음이 와서 기다리면) 받다가 그만두고 예전 것을 돌려준다."""
+    ask = f"[적어 둔 것]\n{old or '(아직 없음)'}\n\n[독자의 주문]\n{str(q)[:STORYSET['ask']]}\n\n[새로 쓴 대목]\n{str(a)[:STORYSET['read']]}"
+    if stop and stop(): return old
+    g = deltas({"model": brain(chat=True), "stream": True, "reasoning_effort": "none", "max_tokens": STORYSET["tokens"], "temperature": STORYSET["temp"], "messages": [{"role": "system", "content": STORYRULE}, {"role": "user", "content": ask}]}); text = ""
+    try:
+        for d in g:
+            if stop and stop(): return old
+            text += d.get("content") or ""
+    finally: g.close()  # 그만둘 때 연결을 닫아 두뇌도 쓰기를 멈추게 한다
+    text = re.sub(r"[*#`]", "", text.split("</think>")[-1]).strip(); i = text.find("인물")
+    if i < 0 or "줄거리" not in text or adult_cut(text): return old  # 정한 꼴이 아니거나(거절, 빈 글) 지울 글이 섞였으면 적지 않는다
+    text = text[i:]; cut = text[:STORYSET["chars"]]; line = cut.rsplit("\n", 1)[0]
+    return text if len(text) <= STORYSET["chars"] else line if "줄거리" in line else cut
+def adult_talk(messages, c, note=""):
+    """성인 소설의 답: 도구도 자료 찾기도 없이 소설가 머리말로만 쓴다. note는 그 대화에 적어 둔 설정(인물·배경·줄거리): 머리말 뒤에 붙여 이름과 설정이 흔들리지 않게 한다(27판). 부탁한 말(과 그 뒤에 이어 달라고 한 말)에 막는 것이 있으면 두뇌를 켜지 않고, 쓰는 글에 미성년자로 볼 인물의 성적인 장면이 나오면 그 자리에서 멈추고 지운다. 막은 물음과 지운 글은 대화에 남지 않는다(Halt)."""
     bad = adult_check("\n".join(adult_ask(messages) or [str(next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "") or "")]), c)
     if bad: raise Halt(ADULTNO[bad[0]].format(f"'{bad[1]}'"))
     past = [{"role": m["role"], "content": str(m.get("content") or "")} for m in messages[-6:] if m.get("role") in ("user", "assistant")]; text = ""
-    for d in deltas({"model": brain(chat=True), "stream": True, "reasoning_effort": "none", "max_tokens": ADULTSET["tokens"], "temperature": ADULTSET["temp"], "messages": [{"role": "system", "content": ADULTRULE}] + past}):
+    for d in deltas({"model": brain(chat=True), "stream": True, "reasoning_effort": "none", "max_tokens": ADULTSET["tokens"], "temperature": ADULTSET["temp"], "messages": [{"role": "system", "content": ADULTRULE + (f"\n\n[이 소설에 대해 적어 둔 것. 이름과 설정을 그대로 지켜서 쓴다]\n{note}" if note else "")}] + past}):
         x = d.get("content")
         if x and "</think>" in x: x = "\x00" + x.split("</think>")[-1].lstrip(); text = ""
         if not x: continue
@@ -1911,7 +1936,7 @@ def adult_talk(messages, c):
 def talk(messages, out=False, who=None, chat=None, adult=False):
     """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다. out은 바깥 문으로 온 물음: 자료 폴더는 찾지 않는다. who는 그 물음의 계정, chat은 그 대화 번호(메모와 지난 대화 찾기에 쓴다. 이 PC의 대화는 local). adult는 성인 소설을 부탁한 물음(바깥 문이 adult_ask로 가려 넘긴다)."""
     c = {**load(CONF, {}), "_out": bool(out), "_who": who if out else "local", "_chat": chat}; q = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "")
-    if adult: yield from adult_talk(messages, c); return
+    if adult: yield from adult_talk(messages, c, chat_story(who, chat) if out else ""); return
     me = asks_self(q, sum(m.get("role") == "user" for m in messages) < 2)
     if me and len(str(q)) <= knob("self_chars", c): yield self_say(me, c, out, q); return  # 자기 자신과 실시간 정보를 묻는 짧은 말은 두뇌에 넘기지 않고(두뇌를 켜지도 않고) 적어 둔 사실로 답한다
     model, n, turns, got, found = brain(chat=True), 0, 0, {}, False; cap = knob("tool_rounds", c); c["_model"] = model
@@ -2168,9 +2193,9 @@ def door_page(html, c):
     """화면에 이름과 화면 색(관리자 페이지에서 고른 다크·라이트)을 넣는다."""
     return html.replace("%NAME%", c["name"]).replace("%THEME%", c["theme"]).replace("%TBG%", "#faf9f5" if c["theme"] == "light" else "#262624").replace("%ADULT%", "1" if c.get("adult") else "0")
 def door_manifest(c):
-    """웹 앱 안내문(21판): 크롬에서 '앱 설치'로 깐 화면이 주소창 없이 전체화면으로 열리게 한다(전체화면은 안드로이드에서 되고, PC 크롬은 주소창 없는 창으로 연다). 이름과 바탕색은 설정을 따른다."""
+    """웹 앱 안내문(21판): 크롬에서 '앱 설치'로 깐 화면이 주소창 없이 열리게 한다. 27판부터 standalone: 폰의 시계 줄과 아래 버튼 줄은 보이고, 그 색은 화면 바탕색을 따른다(21~26판은 그 줄들까지 숨기는 fullscreen). 이름과 바탕색은 설정을 따른다."""
     bg = "#faf9f5" if c["theme"] == "light" else "#262624"
-    return {"name": c["name"], "short_name": c["name"], "id": "/", "start_url": "/", "scope": "/", "display": "fullscreen", "lang": "ko", "background_color": bg, "theme_color": bg, "icons": [{"src": f"/icon-{n}.png", "type": "image/png", "sizes": f"{n}x{n}", "purpose": "any"} for n in ICONS] + [{"src": "/favicon.svg", "type": "image/svg+xml", "sizes": "any", "purpose": "any"}]}
+    return {"name": c["name"], "short_name": c["name"], "id": "/", "start_url": "/", "scope": "/", "display": "standalone", "lang": "ko", "background_color": bg, "theme_color": bg, "icons": [{"src": f"/icon-{n}.png", "type": "image/png", "sizes": f"{n}x{n}", "purpose": "any"} for n in ICONS] + [{"src": "/favicon.svg", "type": "image/svg+xml", "sizes": "any", "purpose": "any"}]}
 def b64u(s): return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 def google_keys(fresh=False):
     """구글이 신분 토큰에 서명할 때 쓰는 공개 열쇠들. 한 시간에 한 번만 받아 온다."""
@@ -2245,8 +2270,24 @@ def chat_get(sub, cid):
     return [{"role": m["role"], "content": m["content"]} for m in c["ms"] if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)] if isinstance(c, dict) and isinstance(c.get("ms"), list) else []
 def chat_add(sub, cid, q, a, adult=False):
     """물음과 답을 그 대화에 이어 적는다. 없던 대화면 새로 만들고 첫 물음을 제목으로 삼는다. adult면 성인용 대화라고 적어 둔다(한 번 적히면 지워지지 않는다)."""
-    f = chat_file(sub, cid); c = load(f, {}); c = c if isinstance(c, dict) else {}; ms = chat_get(sub, cid) + [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
-    f.parent.mkdir(parents=True, exist_ok=True); store(f, {"title": c.get("title") or " ".join(q.split())[:DOORSET["title"]], "t": time.time(), "ms": ms[-2 * DOORSET["turns"]:], **({"adult": True} if adult or c.get("adult") is True else {})})
+    with CHATLOCK:
+        f = chat_file(sub, cid); c = load(f, {}); c = c if isinstance(c, dict) else {}; ms = chat_get(sub, cid) + [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
+        f.parent.mkdir(parents=True, exist_ok=True); store(f, {"title": c.get("title") or " ".join(q.split())[:DOORSET["title"]], "t": time.time(), "ms": ms[-2 * DOORSET["turns"]:], **({"adult": True} if adult or c.get("adult") is True else {}), **({"story": c["story"]} if isinstance(c.get("story"), str) and c["story"] else {})})
+CHATLOCK = threading.Lock()  # 대화 파일을 읽어서 고쳐 쓰는 동안 잡는다(답을 적는 일과 설정을 적는 일이 겹치지 않게)
+def chat_story(sub, cid):
+    """그 대화에 적어 둔 소설 설정(인물·배경·줄거리). 없으면 빈 글. 성인 소설을 쓴 대화에만 생기고, 그런 대화는 클라우드·학습 자료·지난 대화 찾기에 들어가지 않는다."""
+    f = chat_file(sub, cid); c = load(f, {}) if f else {}; return c["story"] if isinstance(c, dict) and isinstance(c.get("story"), str) else ""
+def story_keep(sub, cid, q, a):
+    """소설 대화의 설정을 뒤에서 고쳐 적는다(27판). 답을 다 보낸 뒤에 하므로 답이 늦어지지 않는다. 적는 동안 다음 물음이 오면 바로 그만두고 차례를 내준다(그 대목은 적히지 않고, 예전 설정이 남는다). 처음 적는 대화면 첫 답의 앞머리도 같이 읽는다. 못 적어도 대화는 그대로다."""
+    try:
+        with DOORTURN:
+            old = chat_story(sub, cid); ans = [m["content"] for m in chat_get(sub, cid) if m["role"] == "assistant"]
+            new = story_note(old, q, a if old or len(ans) < 2 else ans[0][:STORYSET["read"] // 2] + "\n…\n" + a[-STORYSET["read"] // 2:], lambda: DOOR["n"] > 0)
+        if not new or new == old: return
+        with CHATLOCK:
+            f = chat_file(sub, cid); c = load(f, {})
+            if isinstance(c, dict) and c.get("ms") and c.get("adult") is True: c["story"] = new; store(f, c)
+    except Exception: pass
 def chat_learn():
     """바깥 문에 쌓인 대화를 학습 자료 꼴(한 줄에 대화 하나)로 모아 이 PC 안에만 둔다. 누구의 대화인지는 적지 않는다. 지운 대화는 들어가지 않는다. 모은 대화 수를 돌려준다."""
     out = [json.dumps({"messages": ms}, ensure_ascii=False) for f in (sorted(DOORCHATS.glob("*/*.json")) if DOORCHATS.is_dir() else []) for ms in [chat_get(f.parent.name, f.stem)] if ms and not chat_adult(f.parent.name, f.stem)]  # 성인용 대화는 학습 자료에 넣지 않는다
@@ -2283,7 +2324,7 @@ header{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 16px
 #chat{flex:1;min-height:0;display:flex;flex-direction:column}#log{flex:1;min-height:0;overflow-y:auto;padding:18px 16px 8px}
 #chat.new{justify-content:center;padding-bottom:12vh}#chat.new #log{flex:none;overflow:visible;padding-bottom:22px}#hello{display:none;text-align:center;font-size:34px;line-height:1.25}#chat.new #hello{display:block}
 .m{max-width:748px;margin:0 auto 22px}.m em{display:block;font-style:normal;white-space:pre-wrap;word-break:break-word}
-.u{display:flex;justify-content:flex-end}.u em{max-width:86%;background:var(--hi);border-radius:16px;padding:9px 16px}.m em{font-size:15px}.a em{line-height:1.7}
+.u{display:flex;justify-content:flex-end}.u em{max-width:86%;background:var(--hi);border-radius:16px;padding:9px 16px}.m em{font-size:15px}.a em{line-height:1.7}.a em b{font-weight:700}
 .w em:empty::before{content:attr(data-s);color:var(--dim);font:14px/1.7 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif}.w em::after{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ac);margin-left:7px;animation:pu 1.1s ease-in-out infinite}
 #dock{width:100%;max-width:780px;margin:0 auto;padding:0 14px 10px}.box{display:block;background:var(--box);border:1px solid var(--line);border-radius:20px;padding:13px 12px 10px 17px;box-shadow:var(--sh);cursor:text}.box:focus-within{border-color:var(--dim)}
 textarea{display:block;width:100%;font:inherit;color:var(--tx);background:none;border:0;outline:0;padding:1px 0;resize:none}::placeholder{color:var(--dim)}
@@ -2311,11 +2352,12 @@ function salute(){const h=new Date().getHours(),n=me&&me.name?', '+me.name+'님'
 function down(){const l=$('log');l.scrollTop=l.scrollHeight}
 function fit(){$('chat').classList.toggle('new',!$('log').querySelector('.m'));const g=$('go');g.classList.toggle('stop',busy);g.setAttribute('aria-label',busy?'중단':'보내기');g.disabled=!busy&&!$('q').value.trim()}
 function wipe(){for(const m of[...$('log').querySelectorAll('.m')])m.remove();fit()}
-function add(c,t){const r=document.createElement('div'),e=document.createElement('em');r.className='m '+c;e.textContent=t;r.append(e);$('log').append(r);fit();down();return e}
+function rich(e,t,live){e.textContent='';const p=t.split(/\*\*(?=\S)([^*\n]*?\S)\*\*/);if(live){const z=p[p.length-1],i=z.lastIndexOf('**'),b=i<0?'':z.slice(i+2).replace(/\*$/,'');if(b&&/^\S/.test(b)&&!b.includes('\n')){p[p.length-1]=z.slice(0,i);p.push(b)}else p[p.length-1]=z.replace(/\*{1,2}$/,'')}for(let i=0;i<p.length;i++){if(!p[i])continue;if(i%2){const b=document.createElement('b');b.textContent=p[i];e.append(b)}else e.append(p[i])}}
+function add(c,t){const r=document.createElement('div'),e=document.createElement('em');r.className='m '+c;if(c=='a')rich(e,t);else e.textContent=t;r.append(e);$('log').append(r);fit();down();return e}
 function grow(){const q=$('q');q.style.height='auto';q.style.height=Math.min(q.scrollHeight,200)+'px';fit()}
 function side(on){$('side').classList.toggle('open',on);show('shade',on)}
 async function st(){let s;try{s=await(await fetch('/s')).json()}catch(e){$('ok').textContent='● 닿지 않음';$('ok').className='bad';$('st').textContent=NAME+'에 닿지 않습니다. 서비스가 돌아가는 컴퓨터가 꺼져 있을 수 있어요.';return}
- if(s.theme)document.documentElement.className=s.theme;
+ if(s.theme){document.documentElement.className=s.theme;const m=n=>document.querySelector('meta[name="'+n+'"]');m('theme-color').content=s.theme=='light'?'#faf9f5':'#262624';m('color-scheme').content=s.theme}
  $('ver').textContent='ver 0.'+s.svr;$('ok').textContent='● 연결됨';$('ok').className='';$('st').textContent=s.busy?'연습 중이라 답이 늦을 수 있어요':'';$('info').textContent=s.wait&&!busy?'앞선 물음 '+s.wait+'개':'';
  const u=s.user,was=!!me&&me.ok===true,on=!!u&&u.ok===true;me=u;show('gate',!on);show('chat',on);show('side',on);show('menu',on);show('gl',!u&&s.login);show('out2',!!u&&!on);
  $('gm').textContent=on?'':!u?(s.login?'Google 계정으로 로그인해 주세요. 관리자의 승인이 필요할 수 있습니다.':'아직 로그인이 준비되지 않았습니다.'):u.ok===false?u.email+' 계정은 사용할 수 없습니다.':u.email+' 계정으로 로그인했습니다. 관리자의 승인을 기다리는 중입니다. 승인되면 이 화면이 저절로 바뀝니다.';
@@ -2333,9 +2375,9 @@ async function ask(){const q=$('q').value.trim();if(!q||busy)return;busy=true;ct
   if(r.status==401||r.status==403){row.remove();await st();return}
   if(!r.ok){let m='';try{m=(await r.json()).msg}catch(e){}el.textContent=m||'답을 받지 못했습니다('+r.status+').';return}
   cid=r.headers.get('X-Chat')||cid;const rd=r.body.getReader(),dc=new TextDecoder();
-  for(;;){const{done,value}=await rd.read();if(done)break;raw=(raw+dc.decode(value,{stream:true})).replace(/\x01/g,'').replace(/\x02([a-z])/g,(m,k)=>{if(SAY[k]){s=SAY[k];tell()}return''});if(raw.endsWith('\x02'))continue;t+=raw;raw='';const i=t.lastIndexOf('\x00');if(i>=0)t=t.slice(i+1);el.textContent=t;down()}
-  if(!t)el.textContent='답이 비었습니다.';lists()
- }catch(e){if(ctl.signal.aborted){if(t)el.textContent=t;else row.remove();setTimeout(lists,1500)}else el.textContent=(t?t+'\n':'')+'연결이 끊겼습니다.'}finally{clearInterval(tm);row.classList.remove('w');busy=false;fit();down()}}
+  for(;;){const{done,value}=await rd.read();if(done)break;raw=(raw+dc.decode(value,{stream:true})).replace(/\x01/g,'').replace(/\x02([a-z])/g,(m,k)=>{if(SAY[k]){s=SAY[k];tell()}return''});if(raw.endsWith('\x02'))continue;t+=raw;raw='';const i=t.lastIndexOf('\x00');if(i>=0)t=t.slice(i+1);rich(el,t,1);down()}
+  if(t)rich(el,t);else el.textContent='답이 비었습니다.';lists()
+ }catch(e){if(ctl.signal.aborted){if(t)rich(el,t);else row.remove();setTimeout(lists,1500)}else rich(el,(t?t+'\n':'')+'연결이 끊겼습니다.')}finally{clearInterval(tm);row.classList.remove('w');busy=false;fit();down()}}
 async function boot(){const h=location.hash;if(h.includes('id_token=')||h.includes('error=')){const p=new URLSearchParams(h.slice(1));history.replaceState(null,'',location.pathname);
   if(p.get('id_token')){try{const r=await post('/auth',{id_token:p.get('id_token'),state:p.get('state')||''});if(!r.ok)$('ge').textContent=(await r.json()).msg||'로그인하지 못했습니다.'}catch(e){$('ge').textContent='연결이 끊겼습니다. 다시 로그인해 주세요.'}}}
  st();setInterval(()=>{if(!busy)st()},15000)}
@@ -2370,7 +2412,7 @@ async function pclist(){let r;try{const x=await fetch('/admin/devices');if(!x.ok
   e.append(w,el('span','tag',d.boss?'중심 PC':d.ok===null?'승인 대기':d.ok?'승인됨':'막음'));
   if(!d.boss){if(d.ok!==true){const b=el('button','','승인');b.onclick=()=>pcset(d.id,true);e.append(b)}if(d.ok!==false){const b=el('button','ghost',d.ok===null?'거절':'막기');b.onclick=()=>pcset(d.id,false);e.append(b)}}
   l.append(e)}}
-function tdraw(m){$('td').className=m=='dark'?'':'ghost';$('tl').className=m=='light'?'':'ghost';document.documentElement.className=m}
+function tdraw(m){$('td').className=m=='dark'?'':'ghost';$('tl').className=m=='light'?'':'ghost';document.documentElement.className=m;const t=n=>document.querySelector('meta[name="'+n+'"]');t('theme-color').content=m=='light'?'#faf9f5':'#262624';t('color-scheme').content=m}
 async function theme(m){try{const r=await fetch('/admin/theme',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:m})});if((await r.json()).ok)tdraw(m)}catch(e){}}
 $('td').onclick=()=>theme('dark');$('tl').onclick=()=>theme('light');tdraw('%THEME%');
 function adraw(on){$('ao').className=on?'':'ghost';$('ax').className=on?'ghost':''}
@@ -2499,7 +2541,7 @@ class Door(BaseHTTPRequestHandler):
             cid = os.urandom(6).hex()
         adult = bool(c["adult"]) and (chat_adult(u["sub"], cid) or bool(adult_ask(old + [{"role": "user", "content": q}])))  # 성인 소설을 부탁한 물음이면 소설가 머리말로 쓴다. 따로 켜는 단추는 없다(22판). 성인 소설을 쓴 대화에서는 그 뒤의 말을 모두 그 소설에 대한 주문으로 본다(24판: "그녀의 ... 묘사" 같은 말을 평소 물음으로 보고 위키백과를 찾던 것을 고침). 관리자가 꺼 두면 평소처럼 답한다
         ms =[{"role": m["role"], "content": m["content"][:DOORSET["chars"]]} for m in old[-4:]] + [{"role": "user", "content": q}]
-        self.heads("text/plain", more=[("X-Chat", cid)]); lk, done, got, turn, warm = threading.Lock(), threading.Event(), [], [], lambda: bool(ENG) and ENG.get("url") == URL
+        self.heads("text/plain", more=[("X-Chat", cid)]); lk, done, got, turn, note, warm = threading.Lock(), threading.Event(), [], [], [], lambda: bool(ENG) and ENG.get("url") == URL
         def put(b):
             with lk: self.wfile.write(b); self.wfile.flush()
         def tick():  # 지금 무엇을 하는지(\x02와 글자 하나: q 차례를 기다림, b 두뇌를 켬, t 생각함) 바뀔 때마다 알리고, 연결이 끊기지 않게 20초마다 빈 글자를 보낸다. 화면은 이 글자들을 지운다
@@ -2523,6 +2565,7 @@ class Door(BaseHTTPRequestHandler):
             finally:  # 화면이 닫혀 연결이 끊겨도, 그때까지 받은 답은 대화에 남긴다
                 a = "".join(got).rpartition("\x00")[2].strip()
                 if a: chat_add(u["sub"], cid, q, a, adult)
+                if a and adult: note.append(a)
         except Halt as e: self.last(put, str(e))
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError): pass
         except Exception as e: self.last(put, f"\n답을 받지 못했습니다: {type(e).__name__}")
@@ -2530,6 +2573,7 @@ class Door(BaseHTTPRequestHandler):
             done.set()
             if not full:
                 with DOORLOCK: DOOR["n"] -= 1
+            if note: threading.Thread(target=story_keep, args=(u["sub"], cid, q, note[0]), daemon=True).start()  # 소설 대화면 인물·배경·줄거리를 뒤에서 고쳐 적어 둔다(27판). 이 물음을 센 것을 뺀 뒤에 시작한다: 기다리는 물음이 있으면 적지 않는다
     def last(self, put, s):
         try: put(s.encode())
         except OSError: pass

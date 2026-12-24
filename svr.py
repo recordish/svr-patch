@@ -4,14 +4,14 @@
 AI 두뇌는 svr 폴더에 넣어 둔 내장 엔진(llama.cpp)이나 Ollama 같은 로컬 서버를 쓴다(SVR_URL, SVR_MODEL로 바꿀 수 있음)."""
 import webbrowser, select, socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import ast, base64, codecs, datetime, functools, hashlib, json, math, operator, os, random, re, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import ast, atexit, base64, codecs, datetime, functools, hashlib, hmac, json, math, operator, os, random, re, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from pathlib import Path
 
 HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 14  # 패치를 낼 때마다 1씩 올린다
+VERSION = 17  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -495,6 +495,14 @@ def engine_down(s=None):
         if ENGSTATE.exists(): store(ENGSTATE, {})
         if ENG.get("url") == URL: URL = URL0
         ENG.clear(); return n
+def free_mem():
+    """지금 쓸 수 있는 메모리(바이트). 윈도우가 아니거나 알 수 없으면 None."""
+    if os.name != "nt": return None
+    try:
+        import ctypes
+        class M(ctypes.Structure): _fields_ = [("n", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(k, ctypes.c_ulonglong) for k in ("total", "avail", "tp", "ap", "tv", "av", "ext")]
+        m = M(); m.n = ctypes.sizeof(M); return int(m.avail) if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)) else None
+    except Exception: return None
 def engine_up():
     """내장 엔진이 켜져 있게 하고 주소와 열쇠를 맞춘다. 모델 파일이나 쓸 코어 수가 달라졌으면 껐다 켠다."""
     global URL
@@ -503,7 +511,11 @@ def engine_up():
         if s.get("file") == str(f) and s.get("t") == t and engine_mine(s):
             if ENG.get("pid") != s.get("pid"): ENG.clear(); ENG.update(s)
             URL = s["url"]; return
-        engine_down(s); say("AI 두뇌를 켜는 중입니다...")
+        engine_down(s); need, t0 = f.stat().st_size + 300 * 2 ** 20, time.time()
+        while DOOR["n"] and (free_mem() or need) < need:  # 바깥 문의 물음에 답하려는데 메모리가 모자라면(다른 프로그램이 두뇌를 쓰는 중) 비워질 때까지 기다린다. 억지로 켜면 PC가 느려진다
+            if time.time() - t0 > DOORSET["mem_wait"]: raise Halt("지금은 컴퓨터의 메모리가 모자라 답하지 못합니다. 조금 뒤에 다시 물어봐 주세요.")
+            time.sleep(2)
+        say("AI 두뇌를 켜는 중입니다...")
         with socket.socket() as k: k.bind(("127.0.0.1", 0)); port = k.getsockname()[1]
         key = hashlib.sha256(os.urandom(32)).hexdigest()[:40]
         cmd = engine_exe() + ["-m", str(f), "--alias", str(name), "--host", "127.0.0.1", "--port", str(port), "--api-key", key] + ENGARGS + (["-t", str(t)] if t else [])
@@ -536,6 +548,7 @@ def brain(chat=False):
     return m
 def rest():
     """연습 중에는 생각한 시간만큼 쉬어 CPU 열과 전력을 절반쯤으로 낮춘다."""
+    while DOOR["n"] and not STOP.is_set(): time.sleep(1)  # 바깥 문으로 온 물음이 있으면 그 답이 끝날 때까지 다음 문제를 미룬다
     t = JOB.get("last"); JOB["last"] = time.time()
     if JOB.get("gentle") and t: STOP.wait(min(60, max(5, time.time() - t))); JOB["last"] = time.time()
 def quiet(c=None):
@@ -676,7 +689,7 @@ def jsonl(p):
     return out
 def share_in():
     """다른 PC의 결과를 받는다. 인터넷이 없으면 그냥 넘어간다."""
-    if not (SHARE / ".git").exists(): return
+    if not (SHARE / ".git").exists(): return absorb() if CLOUDIN.is_dir() else None  # 깃허브로 나누지 않아도, 클라우드에서 받아 둔 다른 PC의 답은 다시 채점해 받는다
     try: git("pull", "--rebase", "--quiet")
     except (OSError, subprocess.SubprocessError) as e: say(f"다른 PC의 결과를 지금은 받지 못했습니다(나중에 다시 합칩니다): {str(e)[:150]}")
     if not load(CONF, {}).get("main"):  # 문제와 시험은 중심 PC가 정한 것을 따른다
@@ -686,7 +699,7 @@ def share_in():
 def absorb(limit=40):
     """받은 답을 여기서 다시 채점한다. 통과했다는 말만 믿지 않는다."""
     tasks, seen, got, kept = load_tasks(), set(load(SEEN, [])), 0, 0; me = device(); SEEN.parent.mkdir(exist_ok=True)
-    for f in sorted((SHARE / "devices").glob("*.jsonl")):
+    for f in sorted((SHARE / "devices").glob("*.jsonl")) + sorted(CLOUDIN.glob("*.jsonl")):  # 깃허브로 받은 것과 클라우드(D1)에서 받은 것
         if f.stem == me: continue
         for r in jsonl(f):
             n, a = r.get("task"), r.get("answer")
@@ -1402,7 +1415,7 @@ def pieces(f, size):
 def search_docs(query, c=None):
     """자료 폴더의 글(.txt, .md)에서 물음과 낱말이 가장 많이 겹치는 토막을 찾아 준다."""
     c = load(CONF, {}) if c is None else c; q, top, size, best = bits(query), knob("doc_parts", c), knob("doc_chars", c), []
-    for f in doc_files(docs(c)):
+    for f in ([] if c.get("_out") else doc_files(docs(c))):  # 바깥 문으로 온 물음에는 자료 폴더의 글을 내주지 않는다(위키백과만)
         try:
             for p in pieces(f, size):
                 x = (f.stem + " " + p).lower(); flat = re.sub(r"\s+", "", x); words = set(re.findall(r"[0-9a-z]+", x)); n = sum((g in words) if g[0] < "가" else (g in flat) for g in q)
@@ -1533,16 +1546,16 @@ def deltas(body):
         for l in r:
             l = l.decode().strip()
             if l.startswith("data: {"): yield (json.loads(l[6:]).get("choices") or [{}])[0].get("delta") or {}
-def talk(messages):
-    """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다."""
-    model, c, n, turns, got = brain(chat=True), load(CONF, {}), 0, 0, {}; cap = knob("tool_rounds", c)
+def talk(messages, out=False):
+    """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다. out은 바깥 문으로 온 물음: 자료 폴더는 찾지 않는다."""
+    model, c, n, turns, got = brain(chat=True), {**load(CONF, {}), "_out": bool(out)}, 0, 0, {}; cap = knob("tool_rounds", c)
     q = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), ""); names = offer(q); tools = [TOOLS[x][2] for x in names]; days = ahead(q)
     past = [{**m, "content": re.sub(USED, "", str(m.get("content") or ""))} if m.get("role") == "assistant" else m for m in messages[-6:]]  # 화면에 보인 '쓴 도구' 줄은 빼고 넘긴다. 두면 두뇌가 도구를 쓰지 않고 그 줄을 흉내 낸다
     rule = f"한국어로 짧고 분명하게 답한다. 다른 언어로 써 달라는 글은 그 언어로 쓴다. 모르면 모른다고 한다. 오늘은 {dated(datetime.date.today())}이다. 해를 말하지 않은 날짜는 오늘 뒤에 처음 오는 그 날짜로 본다." + (f" 앞으로 오는 날이라면 {days}이다." if days else "")
     if "calc" in names or "date_info" in names: rule += " 계산과 날짜는 도구로 확인하고 도구 결과를 그대로 믿는다."
     if "search_docs" in names: rule += " 사실, 규정, 일정, 사람처럼 자료에 있을 만한 것을 물으면 자료 찾기 도구로 찾아 자료에 있는 사실로 답하고, 자료에 없으면 모른다고 한다. 인사나 설명처럼 도구가 필요 없는 말에는 도구 이름을 꺼내지 말고 바로 답한다."
     if not names: rule += " 사용자가 준 글과 시킨 일만 보고 바로 답한다."
-    if hello(q): rule += " 네 이름은 '스브르'이고, 인터넷 없이 이 컴퓨터에서 도는 AI 도우미다. 대화, 계산, 날짜 셈, 넣어 둔 자료와 위키백과에서 찾기, 요약, 번역, 간단한 코딩을 도울 수 있다. 한자는 쓰지 않는다."
+    if hello(q): rule += " 네 이름은 '" + (((door_conf() or {}).get("name") or "SVR") if out else "SVR") + "'이고, 인터넷 없이 이 컴퓨터에서 도는 AI 도우미다. 대화, 계산, 날짜 셈, 넣어 둔 자료와 위키백과에서 찾기, 요약, 번역, 간단한 코딩을 도울 수 있다. 한자는 쓰지 않는다."
     ms = [{"role": "system", "content": rule}] + past
     while True:
         body = {"model": model, "stream": True, "reasoning_effort": "none", "max_tokens": 800, "temperature": .1, "top_k": 50, "repeat_penalty": 1.1, "messages": ms}
@@ -1680,7 +1693,7 @@ class Web(BaseHTTPRequestHandler):
             except Halt as e: card = str(e)
             c = load(CONF, {}); return self.send({"scores": load(SCORES, []), "tips": sum(x["on"] for x in load(LESSONS, [])), "auto": c.get("auto", False), "quiet": quiet(c), "idle": idle_seconds() is not None, "used": c.get("used", 0) if c.get("day") == time.strftime("%Y-%m-%d") else 0, "daily": daily(c),
                 "practice": [{k: v for k, v in x.items() if k != "code"} for x in load(PRACTICE, [])], "misses": [m["q"] for m in load(MISSES, [])], "card": card,
-                "share": c.get("share", ""), "guess": "" if c.get("share") else guess_share(), "synced": JOB.get("synced", ""), "version": VERSION, "got": JOB.get("got", 0), "prev": PREV.exists(), "items": [{"k": x["k"], "kind": x["kind"], "title": x["title"], "hide": x["k"] in c.get("hide", [])} for x in (shareable(load_tasks()) if TASKS.exists() else [])]})
+                "share": c.get("share", ""), "guess": "" if c.get("share") else guess_share(), "synced": JOB.get("synced", ""), "version": VERSION, "door": door_info(), "cloud": cloud_info(), "got": JOB.get("got", 0), "prev": PREV.exists(), "items": [{"k": x["k"], "kind": x["kind"], "title": x["title"], "hide": x["k"] in c.get("hide", [])} for x in (shareable(load_tasks()) if TASKS.exists() else [])]})
         if self.path.startswith("/page/"):
             n = self.path[6:]; t = load_tasks()
             if n not in t or not is_web(t[n]) or not current(n): return self.send({}, code=404)
@@ -1709,6 +1722,8 @@ class Web(BaseHTTPRequestHandler):
         if self.path == "/forget": forget(d.get("q")); return self.send({"ok": True})
         if self.path == "/auto": setconf(auto=bool(d.get("on"))); return self.send({"ok": True})
         if self.path == "/quiet": setconf(quiet=bool(d.get("on"))); return self.send({"ok": True})
+        if self.path == "/cloud": return self.send(cloud_switch(d["on"] if isinstance(d.get("on"), bool) else None))  # 클라우드 기록도 이 PC에서만 켜고 끈다
+        if self.path == "/door": return self.send(door_switch(d["on"] if isinstance(d.get("on"), bool) else None, d.get("reset") is True, **{x: d.get(x) for x in ("host", "origin", "tunnel", "port", "google", "name", "admin", "approve", "block")}))  # 바깥 문은 이 PC에서만 켜고 끈다
         if self.path == "/daily":
             m = d.get("min"); ok = type(m) in (int, float) and 0 <= m <= 1440
             if ok: setconf(daily=m)
@@ -1740,6 +1755,537 @@ class Web(BaseHTTPRequestHandler):
         self.send({}, code=404)
 class Server(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"  # 윈도우에서 켜 두면 svr이 두 개 겹쳐 뜬다
+
+# ---------- 바깥 문: 인터넷에서 대화만 하게 여는 문 ----------
+# 설정의 door.on이 true일 때만 열린다. 이 PC 안(127.0.0.1)에만 붙고, 밖과는 터널 프로그램이 이어 준다. 밖에서는 대화만 된다:
+# 연습·새 판 받기·코드 실행·설정은 이 문에 없고, 자료 찾기는 위키백과만 한다. 구글 계정으로 로그인하고, 관리자가 승인한 계정만 물을 수 있다.
+# 로그인은 로그아웃할 때까지 이어지고(세션), 대화는 계정마다 이 PC에 적어 둔다. 관리자는 설정의 door.admin에 적은 구글 계정 하나다.
+DOORLOCK, DOORTURN, DOOR = threading.Lock(), threading.Lock(), {"n": 0, "srv": None, "p": None, "t": 0, "said": "", "keys": {}, "keys_t": 0}
+DOORUSERS, DOORSESS, DOORCHATS, DOORLEARN = HOME / "door-users.json", HOME / "door-sessions.json", HOME / "door-chats", HOME / "door-learn.jsonl"
+DOORSET = {"port": 8766, "wait": 3, "chars": 2000, "tick": 20, "mem_wait": 300, "chats": 200, "turns": 200, "title": 30, "devices": 20, "cookie": 400, "where": ("이 서비스가 돌아가는 컴퓨터에", "이 서비스가 돌아가는 컴퓨터와 클라우드(Cloudflare)에")}  # 문 번호, 줄 설 수 있는 물음 수, 물음 하나의 글자 수, 기다리는 동안 빈 글자를 보내는 틈(초), 메모리가 비기를 기다리는 시간(초), 한 계정의 대화 수, 한 대화에 남기는 물음 수, 대화 제목 글자 수, 한 계정이 로그인해 둘 수 있는 기기 수, 로그인 쿠키의 날 수(브라우저가 허락하는 가장 긴 날. 쓸 때마다 다시 늘린다)
+HOSTPAT = r"[a-z0-9]([a-z0-9.-]{0,250}[a-z0-9])?"
+def door_conf(c=None):
+    """바깥 문 설정. 꺼져 있으면 None. 꼴이 맞지 않는 값은 빈 것으로 본다. host에는 주소를 여럿(빈칸이나 쉼표로 나눠) 적을 수 있고 첫 주소가 대표다."""
+    d = (load(CONF, {}) if c is None else c).get("door")
+    if not isinstance(d, dict) or d.get("on") is not True: return None
+    p = d.get("port"); ok = lambda k, pat: d[k] if isinstance(d.get(k), str) and re.fullmatch(pat, d[k]) else ""
+    hs = [h for h in re.split(r"[\s,]+", d["host"].strip()) if h] if isinstance(d.get("host"), str) else []; hs = hs if 0 < len(hs) <= 4 and all(re.fullmatch(HOSTPAT, h) for h in hs) else []
+    return {"port": p if type(p) is int and 1024 < p < 65536 else DOORSET["port"], "host": hs[0] if hs else "", "hosts": hs, "origin": ok("origin", "https://" + HOSTPAT), "tunnel": ok("tunnel", r"[A-Za-z0-9_-]{1,64}"),
+            "google": ok("google", r"[0-9a-z-]{10,120}\.apps\.googleusercontent\.com"), "name": ok("name", r"[^<>&\"'\\%\x00-\x1f]{1,30}") or "SVR", "admin": ok("admin", r"[^@\s<>\"'\\]{1,64}@[A-Za-z0-9.-]{1,200}").lower()}
+def b64u(s): return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+def google_keys(fresh=False):
+    """구글이 신분 토큰에 서명할 때 쓰는 공개 열쇠들. 한 시간에 한 번만 받아 온다."""
+    if fresh or not DOOR["keys"] or time.time() - DOOR["keys_t"] > 3600:
+        with urllib.request.urlopen("https://www.googleapis.com/oauth2/v3/certs", timeout=15) as r: ks = json.load(r)["keys"]
+        DOOR.update(keys={k["kid"]: (int.from_bytes(b64u(k["n"]), "big"), int.from_bytes(b64u(k["e"]), "big")) for k in ks if k.get("kty") == "RSA"}, keys_t=time.time())
+    return DOOR["keys"]
+def rs256(n, e, msg, sig):
+    """RSA(PKCS#1 v1.5, SHA-256) 서명이 맞는가."""
+    k = (n.bit_length() + 7) // 8; tail = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(msg).digest()
+    return k >= 256 and len(sig) == k and pow(int.from_bytes(sig, "big"), e, n) == int.from_bytes(b"\0\1" + b"\xff" * (k - 3 - len(tail)) + b"\0" + tail, "big")
+def google_claims(tok, aud, nonce):
+    """구글이 준 신분 토큰(JWT)이 진짜인지 본다: 구글의 서명, 받는 곳(우리 클라이언트 ID), 기한, 이번 로그인에 내가 준 nonce, 확인된 이메일. 맞으면 내용을, 아니면 None."""
+    try:
+        h, p, s = tok.split("."); head, c = json.loads(b64u(h)), json.loads(b64u(p))
+        if head.get("alg") != "RS256": return None
+        ks = google_keys(); ks = ks if head.get("kid") in ks else google_keys(True)  # 구글이 열쇠를 바꿨으면 한 번 다시 받는다
+        if head.get("kid") not in ks or not rs256(*ks[head["kid"]], f"{h}.{p}".encode(), b64u(s)): return None
+        good = bool(aud) and c.get("aud") == aud and c.get("iss") in ("accounts.google.com", "https://accounts.google.com") and time.time() < float(c.get("exp", 0)) and bool(nonce) and hmac.compare_digest(str(c.get("nonce", "")), nonce)
+        return c if good and c.get("email_verified") in (True, "true") and re.fullmatch(r"[0-9]{5,40}", str(c.get("sub", ""))) else None
+    except Exception: return None
+def door_boss(u, c=None):
+    """이 계정이 관리자인가: 설정의 door.admin에 적은 이메일과 같다."""
+    a = ((door_conf() if c is None else c) or {}).get("admin", ""); return bool(a) and isinstance(u, dict) and str(u.get("email", "")).lower() == a
+def door_who(tok):
+    """세션 표(쿠키)로 계정을 찾는다. 없으면 None. 관리자는 승인 없이 쓴다."""
+    if not isinstance(tok, str) or not re.fullmatch(r"[A-Za-z0-9_-]{20,100}", tok): return None
+    s = load(DOORSESS, {}).get(hashlib.sha256(tok.encode()).hexdigest()); u = load(DOORUSERS, {}).get(s.get("sub")) if isinstance(s, dict) else None
+    if not isinstance(u, dict): return None
+    boss = door_boss(u); return {**u, "sub": s["sub"], "admin": boss, "ok": True if boss else u.get("ok")}
+def door_login(c):
+    """구글이 확인해 준 사람을 계정 목록에 올리고(처음이면 승인을 기다린다) 새 세션 표를 돌려준다. 표 자체는 적어 두지 않고 풀 수 없게 바꾼 값만 둔다."""
+    with DOORLOCK:
+        us = load(DOORUSERS, {}); sub = str(c["sub"]); u = us[sub] if isinstance(us.get(sub), dict) else {"ok": None, "t": time.strftime("%Y-%m-%d %H:%M")}
+        u.update(email=str(c.get("email") or "")[:200], name=str(c.get("name") or "")[:60]); us[sub] = u; store(DOORUSERS, us)
+        tok = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("="); ss = load(DOORSESS, {}); ss[hashlib.sha256(tok.encode()).hexdigest()] = {"sub": sub, "t": time.time()}
+        for k in sorted((k for k, v in ss.items() if v.get("sub") == sub), key=lambda k: ss[k].get("t", 0))[:-DOORSET["devices"]]: del ss[k]
+        store(DOORSESS, ss); return tok
+def door_logout(tok=None, sub=None):
+    """세션 표 하나를 지운다(로그아웃). sub를 주면 그 계정의 표를 모두 지운다."""
+    with DOORLOCK:
+        ss = load(DOORSESS, {}); k = hashlib.sha256(str(tok).encode()).hexdigest(); left = {a: v for a, v in ss.items() if a != k and (sub is None or v.get("sub") != sub)}
+        if len(left) != len(ss): store(DOORSESS, left)
+def door_user(who, ok):
+    """계정을 승인하거나(True) 막는다(False). who는 계정 번호나 이메일. 막으면 그 계정의 로그인도 끊는다. 바뀐 계정 수를 돌려준다. 이 PC의 버튼 화면과 관리자 페이지에서만 부른다."""
+    with DOORLOCK:
+        us = load(DOORUSERS, {}); w = who.strip().lower() if isinstance(who, str) else ""
+        hit = [s for s, u in us.items() if isinstance(u, dict) and w and w in (s, str(u.get("email", "")).lower())]
+        for s in hit: us[s]["ok"] = bool(ok)
+        if hit: store(DOORUSERS, us)
+    for s in ([] if ok else hit): door_logout(sub=s)
+    return len(hit)
+def door_users():
+    """계정 목록(관리자 페이지와 이 PC의 버튼 화면에만 내준다)."""
+    us, c = load(DOORUSERS, {}), door_conf() or {}
+    return [{"id": s, "email": u.get("email", ""), "name": u.get("name", ""), "ok": u.get("ok"), "t": u.get("t", ""), "admin": door_boss(u, c), "chats": len(list((DOORCHATS / s).glob("*.json"))) if re.fullmatch(r"[0-9]{5,40}", s) else 0} for s, u in (us.items() if isinstance(us, dict) else []) if isinstance(u, dict)]
+def chat_file(sub, cid): return DOORCHATS / str(sub) / f"{cid}.json" if re.fullmatch(r"[0-9]{5,40}", str(sub)) and isinstance(cid, str) and re.fullmatch(r"[0-9a-f]{12}", cid) else None
+def chat_list(sub):
+    """그 계정의 대화 목록. 새것부터."""
+    d = DOORCHATS / str(sub); out = []
+    for f in (d.glob("*.json") if d.is_dir() else []):
+        c = load(f, {})
+        if isinstance(c, dict) and c.get("ms"): out.append({"id": f.stem, "title": str(c.get("title") or "")[:60], "t": c.get("t", 0) if type(c.get("t")) in (int, float) else 0})
+    return sorted(out, key=lambda x: -x["t"])
+def chat_get(sub, cid):
+    f = chat_file(sub, cid); c = load(f, {}) if f else {}
+    return [{"role": m["role"], "content": m["content"]} for m in c["ms"] if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)] if isinstance(c, dict) and isinstance(c.get("ms"), list) else []
+def chat_add(sub, cid, q, a):
+    """물음과 답을 그 대화에 이어 적는다. 없던 대화면 새로 만들고 첫 물음을 제목으로 삼는다."""
+    f = chat_file(sub, cid); c = load(f, {}); c = c if isinstance(c, dict) else {}; ms = chat_get(sub, cid) + [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
+    f.parent.mkdir(parents=True, exist_ok=True); store(f, {"title": c.get("title") or " ".join(q.split())[:DOORSET["title"]], "t": time.time(), "ms": ms[-2 * DOORSET["turns"]:]})
+def chat_learn():
+    """바깥 문에 쌓인 대화를 학습 자료 꼴(한 줄에 대화 하나)로 모아 이 PC 안에만 둔다. 누구의 대화인지는 적지 않는다. 지운 대화는 들어가지 않는다. 모은 대화 수를 돌려준다."""
+    out = [json.dumps({"messages": ms}, ensure_ascii=False) for f in (sorted(DOORCHATS.glob("*/*.json")) if DOORCHATS.is_dir() else []) for ms in [chat_get(f.parent.name, f.stem)] if ms]
+    patient(lambda: DOORLEARN.write_text("".join(x + "\n" for x in out), encoding="utf-8")); return len(out)
+def door_info():
+    c = door_conf(); p = DOOR["p"]
+    return {"on": bool(c), "host": (c or {}).get("host", ""), "port": (c or {}).get("port", 0), "name": (c or {}).get("name", ""), "login": bool((c or {}).get("google")), "admin": bool((c or {}).get("admin")), "open": DOOR["srv"] is not None, "tunnel": bool(p and p.poll() is None), "wait": DOOR["n"], "users": door_users()}
+def door_switch(on=None, reset=False, **k):
+    """이 PC의 버튼 화면에서만 부른다: 문을 켜고 끄고, 주소·이름·구글 클라이언트 ID·관리자를 적고, 계정을 승인하거나(approve) 막고(block), 모두 로그아웃시킨다(reset)."""
+    with DOORLOCK:
+        c = load(CONF, {}); d = dict(c["door"]) if isinstance(c.get("door"), dict) else {}
+        if on is not None: d["on"] = bool(on)
+        d.update({x: k[x].strip() for x in ("host", "origin", "tunnel", "google", "name", "admin") if isinstance(k.get(x), str)})
+        if type(k.get("port")) is int: d["port"] = k["port"]
+        setconf(door=d)
+        if reset: store(DOORSESS, {})
+    for x, ok in (("approve", True), ("block", False)):
+        if isinstance(k.get(x), str): door_user(k[x], ok)
+    return door_info()
+OUTPAGE = r"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>%NAME%</title><meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content"><meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="light dark"><style>
+:root{color-scheme:light dark;--bg:#faf9f5;--side:#f0eee6;--tx:#1f1e1d;--dim:#73726c;--line:#e0ddd1;--box:#fff;--hi:#e8e6dc;--ac:#c96442;--bad:#b53333;--ok:#3c7a4a;--sh:0 4px 20px rgba(0,0,0,.07)}
+@media(prefers-color-scheme:dark){:root{--bg:#262624;--side:#1f1e1d;--tx:#f0eee6;--dim:#a6a39a;--line:#3f3e3a;--box:#30302e;--hi:#3a3936;--ac:#d97757;--bad:#f08a7c;--ok:#7fc494;--sh:0 4px 20px rgba(0,0,0,.25)}}
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg)}
+body{display:flex;color:var(--tx);font:16px/1.65 system-ui,-apple-system,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif}
+h1,#hello,#gh,.a em{font-family:ui-serif,Georgia,Cambria,"Times New Roman",Times,serif}.hide{display:none!important}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}button:focus-visible,a:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 16px}h1{margin:0;font-size:19px;font-weight:500;white-space:nowrap}#ver,#ok{font-size:12px;color:var(--dim);white-space:nowrap}#ok{margin-left:auto;color:var(--ok)}#ok.bad,#ge{color:var(--bad)}
+#menu{font-size:19px;line-height:1;padding:6px 8px;border-radius:8px}#menu:hover{background:var(--hi)}
+#st{padding:0 16px;font-size:12.5px;color:var(--dim);text-align:center}#st:empty{display:none}
+#gate{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}#gh{font-size:34px;line-height:1.2}#gm{max-width:440px}#ge{font-size:13.5px}#ge:empty{display:none}#gn{max-width:440px;font-size:12.5px;color:var(--dim)}
+.btn{display:inline-block;background:var(--tx);color:var(--bg);font-size:15px;font-weight:600;text-decoration:none;padding:11px 22px;border-radius:12px}.link{font-size:13px;color:var(--dim);text-decoration:underline}
+#chat{flex:1;min-height:0;display:flex;flex-direction:column}#log{flex:1;min-height:0;overflow-y:auto;padding:18px 16px 8px}
+#chat.new{justify-content:center;padding-bottom:12vh}#chat.new #log{flex:none;overflow:visible;padding-bottom:22px}#hello{display:none;text-align:center;font-size:34px;line-height:1.25}#chat.new #hello{display:block}
+.m{max-width:748px;margin:0 auto 22px}.m em{display:block;font-style:normal;white-space:pre-wrap;word-break:break-word}
+.u{display:flex;justify-content:flex-end}.u em{max-width:86%;background:var(--hi);border-radius:16px;padding:9px 16px}.a em{font-size:16.5px;line-height:1.7}
+.w em:empty::before{content:attr(data-s);color:var(--dim);font:14px/1.7 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif}.w em::after{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ac);margin-left:7px;animation:pu 1.1s ease-in-out infinite}
+#dock{width:100%;max-width:780px;margin:0 auto;padding:0 14px 10px}.box{display:block;background:var(--box);border:1px solid var(--line);border-radius:20px;padding:13px 12px 10px 17px;box-shadow:var(--sh);cursor:text}.box:focus-within{border-color:var(--dim)}
+textarea{display:block;width:100%;font:inherit;color:var(--tx);background:none;border:0;outline:0;padding:1px 0;resize:none}::placeholder{color:var(--dim)}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;min-height:34px}#info{font-size:12.5px;color:var(--dim)}
+#go{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:10px;background:var(--ac);color:#fff;transition:opacity .15s}#go:disabled{opacity:.4;cursor:default}#go svg{width:18px;height:18px}#go .s,#go.stop .a{display:none}#go.stop .s{display:block}
+#foot{padding-top:8px;text-align:center;font-size:12px;color:var(--dim)}
+aside{width:288px;flex:none;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line)}
+.sh{padding:12px 12px 6px}#new{width:100%;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;font-size:14.5px}#new:hover{background:var(--hi)}#new i{width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--ac);color:#fff;font-style:normal;font-size:17px;line-height:1}
+.cap{padding:10px 22px 4px;font-size:12px;color:var(--dim)}#list{flex:1;min-height:0;overflow-y:auto;padding:0 12px 8px}
+.c{display:flex;align-items:center;border-radius:8px}.c:hover,.c.on{background:var(--hi)}.c button{padding:7px 10px;color:var(--dim)}.c .t{flex:1;min-width:0;text-align:left;color:var(--tx);font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c .x{visibility:hidden;font-size:13px}.c:hover .x,.c.on .x,.c .x[data-y]{visibility:visible}.c .x[data-y]{color:var(--bad)}.e{padding:8px 10px;font-size:13px;color:var(--dim)}
+#acct{padding:12px 14px;border-top:1px solid var(--line);font-size:13.5px}#adm{display:block;margin-bottom:10px;color:var(--ac)}.who{display:flex;align-items:center;gap:9px}#av{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--tx);color:var(--bg);font-size:13px;font-weight:600}#me{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#note{margin-top:9px;font-size:12px;color:var(--dim)}
+@media(max-width:859px){aside{position:fixed;z-index:2;top:0;bottom:0;left:0;width:min(84vw,300px);transform:translateX(-102%);transition:transform .18s}aside.open{transform:none}#shade{position:fixed;z-index:1;inset:0;background:rgba(0,0,0,.45)}#hello,#gh{font-size:27px}}
+@media(min-width:860px){#menu,#shade{display:none!important}}@media(hover:none){.c .x{visibility:visible}}
+@keyframes pu{50%{opacity:.25;transform:scale(.75)}}@media(prefers-reduced-motion:reduce){.w em::after{animation:none}aside{transition:none}}
+</style></head><body>
+<aside id="side" class="hide"><div class="sh"><button id="new"><i>+</i>새 대화</button></div><div class="cap">최근 대화</div><div id="list"></div><div id="acct"><a id="adm" class="hide" href="/admin/">관리</a><div class="who"><span id="av"></span><span id="me"></span><button id="out" class="link">로그아웃</button></div><div id="note">대화는 저장되고 AI의 학습에 쓰일 수 있어요.</div></div></aside><div id="shade" class="hide"></div>
+<main><header><button id="menu" class="hide" aria-label="대화 목록">☰</button><h1>%NAME%</h1><span id="ver"></span><span id="ok">확인하는 중…</span></header><div id="st"></div>
+<div id="gate" class="hide"><div id="gh">%NAME%</div><div id="gm"></div><a id="gl" class="btn hide" href="/login">Google 계정으로 로그인</a><button id="out2" class="link hide">로그아웃</button><div id="ge"></div><div id="gn">대화와 계정 정보(이름·이메일)는 %WHERE% 저장되고, 대화는 AI의 학습에 쓰일 수 있습니다. 지운 대화는 그 뒤의 학습에 쓰이지 않습니다.</div></div>
+<div id="chat" class="hide new"><div id="log"><div id="hello"></div></div><div id="dock"><label class="box"><textarea id="q" rows="1" maxlength="2000" enterkeyhint="send" placeholder="오늘은 어떤 도움을 드릴까요?"></textarea><div class="bar"><span id="info"></span><button id="go" aria-label="보내기" disabled><svg class="a" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg><svg class="s" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg></button></div></label><div id="foot">AI의 답은 틀릴 수 있어요. 중요한 것은 한 번 더 확인해 주세요.</div></div></div></main>
+<script>
+const $=i=>document.getElementById(i),show=(i,on)=>$(i).classList.toggle('hide',!on),NAME='%NAME%',SAY={q:'차례를 기다리는 중',b:'엔진을 작동 중',t:'생각하는 중'};let busy=false,sh=false,cid='',me=null,chats=[],ctl=null;
+const post=(p,b,s)=>fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:s});
+const HI='오늘은 어떤 도움을 드릴까요?|무엇을 도와드릴까요?|무엇이 궁금하세요?|어떤 이야기를 해 볼까요?|오늘은 무엇을 해 볼까요?|편하게 물어보세요|무엇부터 시작할까요?|어떤 생각을 하고 계세요?|오늘 하루는 어떠셨어요?|무엇이든 물어보세요|어떤 일을 같이 할까요?|궁금한 것을 적어 주세요|오늘의 고민은 무엇인가요?|어디서부터 도울까요?|무엇을 알아볼까요?|어떤 글을 써 볼까요?|계산할 것이 있나요?|번역할 글이 있나요?|요약할 글이 있나요?|어떤 코드를 짜 볼까요?|날짜를 세어 드릴까요?|무엇을 찾아 드릴까요?|오늘은 무엇이 필요하세요?|어떤 것을 정리해 드릴까요?|떠오르는 대로 적어 보세요|무슨 일을 도울까요?|한번 물어보시겠어요?|생각나는 것이 있나요?|무엇을 함께 풀어 볼까요?|어떤 질문이든 좋아요|천천히 적어 주세요|오늘은 뭘 만들어 볼까요?|막히는 곳이 있나요?|무엇을 설명해 드릴까요?|어떤 문장을 다듬을까요?|궁금증을 풀어 볼까요?|오늘도 잘 부탁드려요|다음엔 무엇을 할까요?|이어서 무엇을 할까요?|할 일을 같이 정리할까요?|아이디어가 필요하세요?|무엇을 비교해 볼까요?|어떤 계획을 세워 볼까요?|무엇을 적어 볼까요?|간단한 것부터 물어보세요|어려운 것도 괜찮아요|무엇을 확인해 드릴까요?|한 줄이면 충분해요|길게 적어도 좋아요|지금 필요한 건 무엇인가요?|오늘의 첫 질문은요?|어떤 낱말이 궁금하세요?|무엇을 배워 볼까요?|문제를 같이 풀어 볼까요?|글을 붙여 넣어 보세요|어떤 표현이 좋을까요?|무엇을 고쳐 드릴까요?|이름을 지어 드릴까요?|제목을 지어 드릴까요?|무슨 내용을 줄여 드릴까요?|며칠 남았는지 세어 볼까요?|얼마인지 계산해 볼까요?|영어로 바꿔 드릴까요?|한국어로 바꿔 드릴까요?|차근차근 해 볼까요?|오늘은 무슨 일이 있었나요?|무엇을 준비하고 계세요?|어떤 답이 필요하세요?|말씀만 하세요|듣고 있어요|준비됐어요, 물어보세요|여기 있어요, 말씀하세요|무엇이 필요하신가요?|어떻게 도와드릴까요?|이번엔 무엇을 해 볼까요?|궁금한 게 생겼나요?|새로운 질문이 있나요?|같이 생각해 볼까요?|어떤 주제로 얘기할까요?|무엇을 써 드릴까요?|인사말을 써 드릴까요?|메일 글을 다듬어 드릴까요?|목록으로 정리해 드릴까요?|쉬운 말로 풀어 드릴까요?|예를 들어 드릴까요?|순서를 정해 드릴까요?|한 가지만 물어봐도 돼요|오늘은 어떤 날인가요?|무엇을 따져 볼까요?|지금 무엇이 막막하세요?|가볍게 시작해 볼까요?|무엇을 골라 드릴까요?|장단점을 따져 볼까요?|어떤 숫자가 궁금하세요?|함수 하나 짜 드릴까요?|오류를 같이 볼까요?|무슨 뜻인지 알려 드릴까요?|짧게 답해 드릴까요?|하고 싶은 말을 적어 보세요|오늘도 함께해요'.split('|');function hi(){$('q').placeholder=HI[Math.floor(Math.random()*HI.length)]}
+function salute(){const h=new Date().getHours(),n=me&&me.name?', '+me.name+'님':'';$('hello').textContent=(h<5?'늦은 밤이네요':h<11?'좋은 아침이에요':h<17?'좋은 오후예요':h<22?'좋은 저녁이에요':'늦은 밤이네요')+n}
+function down(){const l=$('log');l.scrollTop=l.scrollHeight}
+function fit(){$('chat').classList.toggle('new',!$('log').querySelector('.m'));const g=$('go');g.classList.toggle('stop',busy);g.setAttribute('aria-label',busy?'중단':'보내기');g.disabled=!busy&&!$('q').value.trim()}
+function wipe(){for(const m of[...$('log').querySelectorAll('.m')])m.remove();fit()}
+function add(c,t){const r=document.createElement('div'),e=document.createElement('em');r.className='m '+c;e.textContent=t;r.append(e);$('log').append(r);fit();down();return e}
+function grow(){const q=$('q');q.style.height='auto';q.style.height=Math.min(q.scrollHeight,200)+'px';fit()}
+function side(on){$('side').classList.toggle('open',on);show('shade',on)}
+async function st(){let s;try{s=await(await fetch('/s')).json()}catch(e){$('ok').textContent='● 닿지 않음';$('ok').className='bad';$('st').textContent=NAME+'에 닿지 않습니다. 서비스가 돌아가는 컴퓨터가 꺼져 있을 수 있어요.';return}
+ $('ver').textContent='ver 0.'+s.svr;$('ok').textContent='● 연결됨';$('ok').className='';$('st').textContent=s.busy?'연습 중이라 답이 늦을 수 있어요':'';$('info').textContent=s.wait&&!busy?'앞선 물음 '+s.wait+'개':'';
+ const u=s.user,was=!!me&&me.ok===true,on=!!u&&u.ok===true;me=u;show('gate',!on);show('chat',on);show('side',on);show('menu',on);show('gl',!u&&s.login);show('out2',!!u&&!on);
+ $('gm').textContent=on?'':!u?(s.login?'Google 계정으로 로그인해 주세요. 처음 로그인하면 관리자의 승인을 기다립니다.':'아직 로그인이 준비되지 않았습니다.'):u.ok===false?u.email+' 계정은 사용할 수 없습니다.':u.email+' 계정으로 로그인했습니다. 관리자의 승인을 기다리는 중입니다. 승인되면 이 화면이 저절로 바뀝니다.';
+ if(on){$('me').textContent=u.name||u.email;$('me').title=u.email;$('av').textContent=(u.name||u.email||'?').slice(0,1).toUpperCase();show('adm',!!u.admin);$('adm').textContent='관리'+(u.pending?' · 승인 대기 '+u.pending+'명':'');salute();if(!was)lists()}else side(false)}
+async function lists(){try{const r=await fetch('/chats');if(!r.ok)return;chats=await r.json()}catch(e){return}draw()}
+function draw(){const l=$('list');l.textContent='';for(const c of chats){const d=document.createElement('div'),a=document.createElement('button'),x=document.createElement('button');d.className='c'+(c.id===cid?' on':'');a.className='t';a.textContent=c.title||'(제목 없음)';a.onclick=()=>openChat(c.id);x.className='x';x.textContent='✕';x.title='이 대화 지우기';
+  x.onclick=()=>{if(x.dataset.y)return del(c.id);x.dataset.y=1;x.textContent='지우기';setTimeout(()=>{delete x.dataset.y;x.textContent='✕'},3000)};d.append(a,x);l.append(d)}
+ if(!chats.length){const e=document.createElement('div');e.className='e';e.textContent='아직 대화가 없습니다.';l.append(e)}}
+async function openChat(id){if(busy)return;let ms;try{const r=await fetch('/chat?id='+id);if(!r.ok)return;ms=await r.json()}catch(e){return}cid=id;wipe();for(const m of ms)add(m.role=='user'?'u':'a',m.content);draw();side(false)}
+function fresh(){if(busy)return;cid='';wipe();hi();salute();draw();side(false);$('q').focus()}
+async function del(id){try{await post('/del',{id})}catch(e){return}if(id===cid){cid='';wipe()}lists()}
+async function out(){try{await post('/out',{})}catch(e){}me=null;cid='';chats=[];wipe();st()}
+async function ask(){const q=$('q').value.trim();if(!q||busy)return;busy=true;ctl=new AbortController();$('q').value='';grow();add('u',q);const el=add('a',''),row=el.parentNode;row.classList.add('w');let t='',raw='',s='보내는 중';const t0=Date.now(),tell=()=>{el.dataset.s=s+'… '+Math.round((Date.now()-t0)/1000)+'초'},tm=setInterval(tell,1000);tell();
+ try{const r=await post('/ask',{chat:cid,text:q},ctl.signal);
+  if(r.status==401||r.status==403){row.remove();await st();return}
+  if(!r.ok){let m='';try{m=(await r.json()).msg}catch(e){}el.textContent=m||'답을 받지 못했습니다('+r.status+').';return}
+  cid=r.headers.get('X-Chat')||cid;const rd=r.body.getReader(),dc=new TextDecoder();
+  for(;;){const{done,value}=await rd.read();if(done)break;raw=(raw+dc.decode(value,{stream:true})).replace(/\x01/g,'').replace(/\x02([a-z])/g,(m,k)=>{if(SAY[k]){s=SAY[k];tell()}return''});if(raw.endsWith('\x02'))continue;t+=raw;raw='';const i=t.lastIndexOf('\x00');if(i>=0)t=t.slice(i+1);el.textContent=t;down()}
+  if(!t)el.textContent='답이 비었습니다.';lists()
+ }catch(e){if(ctl.signal.aborted){if(t)el.textContent=t;else row.remove();setTimeout(lists,1500)}else el.textContent=(t?t+'\n':'')+'연결이 끊겼습니다.'}finally{clearInterval(tm);row.classList.remove('w');busy=false;fit();down()}}
+async function boot(){const h=location.hash;if(h.includes('id_token=')||h.includes('error=')){const p=new URLSearchParams(h.slice(1));history.replaceState(null,'',location.pathname);
+  if(p.get('id_token')){try{const r=await post('/auth',{id_token:p.get('id_token'),state:p.get('state')||''});if(!r.ok)$('ge').textContent=(await r.json()).msg||'로그인하지 못했습니다.'}catch(e){$('ge').textContent='연결이 끊겼습니다. 다시 로그인해 주세요.'}}}
+ st();setInterval(()=>{if(!busy)st()},15000)}
+$('go').onclick=e=>{e.preventDefault();busy?ctl&&ctl.abort():ask()};$('new').onclick=fresh;$('out').onclick=$('out2').onclick=out;$('menu').onclick=()=>side(true);$('shade').onclick=()=>side(false);
+$('q').onkeydown=e=>{sh=e.shiftKey};$('q').addEventListener('beforeinput',e=>{if(e.inputType==='insertLineBreak'&&!sh){e.preventDefault();ask()}});$('q').oninput=e=>{if(e.inputType==='insertLineBreak'&&!sh&&!$('q').value.trim())$('q').value='';grow()};hi();salute();boot();
+</script></body></html>"""
+ADMINPAGE = r"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>%NAME% 관리</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="light dark"><style>
+:root{color-scheme:light dark;--bg:#faf9f5;--tx:#1f1e1d;--dim:#73726c;--line:#e0ddd1;--box:#fff;--ac:#c96442;--bad:#b53333;--ok:#3c7a4a}
+@media(prefers-color-scheme:dark){:root{--bg:#262624;--tx:#f0eee6;--dim:#a6a39a;--line:#3f3e3a;--box:#30302e;--ac:#d97757;--bad:#f08a7c;--ok:#7fc494}}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg)}
+body{color:var(--tx);font:16px/1.65 system-ui,-apple-system,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif}
+#col{max-width:780px;margin:0 auto;padding:0 16px 40px}header{display:flex;align-items:baseline;gap:10px;padding:18px 0 14px}h1{margin:0;font:500 22px/1.3 ui-serif,Georgia,Cambria,"Times New Roman",Times,serif;white-space:nowrap}header span{font-size:13px;color:var(--dim)}header a{margin-left:auto;font-size:13.5px;color:var(--dim)}
+h2{margin:22px 0 2px;font-size:15px;font-weight:600}#st,#pst{padding:0 0 4px;font-size:13px;color:var(--dim)}
+.u{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:13px 16px;margin-top:10px;background:var(--box);border:1px solid var(--line);border-radius:14px}.u.wait{border-color:var(--ac)}
+.who{flex:1;min-width:200px}.who b{display:block;font-weight:600}.who span{display:block;font-size:13px;color:var(--dim);word-break:break-all}
+.tag{font-size:12.5px;color:var(--dim);white-space:nowrap}.wait .tag{color:var(--ac)}.yes .tag{color:var(--ok)}.no .tag{color:var(--bad)}
+button{font:inherit;font-size:13.5px;font-weight:600;color:var(--bg);background:var(--tx);border:1px solid var(--tx);border-radius:9px;padding:6px 14px;cursor:pointer}button.ghost{background:none;color:var(--dim);border-color:var(--line);font-weight:400}button:focus-visible,a:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+</style></head><body><div id="col"><header><h1>%NAME%</h1><span>관리</span><a href="/">← 대화로</a></header><h2>계정</h2><div id="st">불러오는 중…</div><div id="list"></div><h2>기록을 보내는 PC</h2><div id="pst">불러오는 중…</div><div id="pcs"></div></div>
+<script>
+const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+async function set(id,ok){try{await fetch('/admin/set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,ok})})}catch(e){}load()}
+async function load(){let us;try{const r=await fetch('/admin/users');if(!r.ok){$('st').textContent='관리자 계정으로 로그인해야 볼 수 있습니다.';$('list').textContent='';return}us=await r.json()}catch(e){$('st').textContent='연결이 끊겼습니다.';return}
+ const ord=u=>u.admin?3:u.ok===null?0:u.ok?1:2;us.sort((a,b)=>ord(a)-ord(b)||(a.t<b.t?1:-1));$('st').textContent='계정 '+us.length+'개 · 승인 대기 '+us.filter(u=>u.ok===null&&!u.admin).length+'개';const l=$('list');l.textContent='';
+ for(const u of us){const k=u.admin?'yes':u.ok===null?'wait':u.ok?'yes':'no',d=el('div','u '+k),w=el('div','who');w.append(el('b','',u.name||'(이름 없음)'),el('span','',u.email),el('span','','처음 로그인 '+u.t+' · 대화 '+u.chats+'개'));
+  d.append(w,el('span','tag',u.admin?'관리자':u.ok===null?'승인 대기':u.ok?'승인됨':'막음'));
+  if(!u.admin){if(u.ok!==true){const b=el('button','','승인');b.onclick=()=>set(u.id,true);d.append(b)}if(u.ok!==false){const b=el('button','ghost',u.ok===null?'거절':'막기');b.onclick=()=>set(u.id,false);d.append(b)}}
+  l.append(d)}}
+async function pcset(id,ok){try{await fetch('/admin/dev',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,ok})})}catch(e){}pclist()}
+async function pclist(){let r;try{const x=await fetch('/admin/devices');if(!x.ok)return;r=await x.json()}catch(e){return}
+ const ds=r.devices||[],l=$('pcs');l.textContent='';$('pst').textContent=!r.on?'이 컴퓨터의 클라우드 기록이 꺼져 있습니다.':!r.devices?'목록을 받지 못했습니다. 이 컴퓨터가 중심 PC로 승인되어 있어야 보입니다.':'PC '+ds.length+'대 · 승인 대기 '+ds.filter(d=>d.ok===null).length+'대';
+ for(const d of ds){const k=d.ok===null?'wait':d.ok?'yes':'no',e=el('div','u '+k),w=el('div','who');w.append(el('b','','PC '+d.id+(d.me?' (이 컴퓨터)':'')),el('span','','처음 '+d.first+' · 마지막 '+d.last+' (세계 표준시)'),el('span','','ver 0.'+d.ver+' · 연습 기록 '+d.n+'개'));
+  e.append(w,el('span','tag',d.boss?'중심 PC':d.ok===null?'승인 대기':d.ok?'승인됨':'막음'));
+  if(!d.boss){if(d.ok!==true){const b=el('button','','승인');b.onclick=()=>pcset(d.id,true);e.append(b)}if(d.ok!==false){const b=el('button','ghost',d.ok===null?'거절':'막기');b.onclick=()=>pcset(d.id,false);e.append(b)}}
+  l.append(e)}}
+load();pclist();setInterval(load,15000);setInterval(pclist,60000);
+</script></body></html>"""
+class Door(BaseHTTPRequestHandler):
+    timeout = 60  # 말을 걸어 놓고 아무것도 보내지 않는 연결은 끊는다
+    def log_message(self, *a): pass
+    def conf(self):
+        if not hasattr(self, "c"): self.c = door_conf() or {"port": 0, "host": "", "hosts": [], "origin": "", "tunnel": "", "google": "", "name": "SVR", "admin": ""}
+        return self.c
+    def local(self): return self.headers.get("Host") in (f"127.0.0.1:{self.conf()['port']}", f"localhost:{self.conf()['port']}")
+    def mine(self): c = self.conf(); return bool(c["port"]) and (self.local() or self.headers.get("Host") in c["hosts"])
+    def friend(self):
+        """다른 웹사이트가 몰래 부르지 못하게: 부른 곳이 이 문 자신이거나 설정에 적어 둔 화면 주소여야 한다."""
+        o, c = self.headers.get("Origin"), self.conf(); return o is None or (self.local() and o == f"http://{self.headers.get('Host')}") or o in [f"https://{h}" for h in c["hosts"]] or (bool(c["origin"]) and o == c["origin"])
+    def cookie(self, k):
+        for x in (self.headers.get("Cookie") or "").split(";"):
+            a, _, b = x.strip().partition("=")
+            if a == k: return b
+        return ""
+    def bake(self, k, v, sec):
+        """쿠키 한 줄. 스크립트가 읽지 못하고(HttpOnly), 다른 사이트가 시킨 요청에는 실리지 않으며(SameSite), 밖에서는 https로만 오간다."""
+        return ("Set-Cookie", f"{k}={v}; Path=/; Max-Age={int(sec)}; HttpOnly; SameSite=Lax" + ("" if self.local() else "; Secure"))
+    def who(self):
+        if not hasattr(self, "u"): self.u = door_who(self.cookie("svr_s"))
+        return self.u
+    def heads(self, kind, n=None, code=200, more=()):
+        self.send_response(code); o = self.headers.get("Origin")
+        hs = [("Content-Type", kind + "; charset=utf-8"), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer"), ("X-Robots-Tag", "noindex, nofollow")] + list(more)
+        if n is not None: hs.append(("Content-Length", str(n)))
+        if o and o == self.conf()["origin"]: hs += [("Access-Control-Allow-Origin", o), ("Vary", "Origin"), ("Access-Control-Expose-Headers", "X-Chat")]
+        if kind == "text/html": hs.append(("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'"))
+        for k, v in hs: self.send_header(k, v)
+        self.end_headers()
+    def send(self, body, kind="application/json", code=200, more=()):
+        b = (body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)).encode(); self.heads(kind, len(b), code, more); self.wfile.write(b)
+    def go(self, url, more=()):
+        self.send_response(302)
+        for k, v in [("Location", url), ("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"), ("Content-Length", "0")] + list(more): self.send_header(k, v)
+        self.end_headers()
+    def do_OPTIONS(self):
+        o = self.headers.get("Origin")
+        if not self.mine() or not o or o != self.conf()["origin"]: return self.send({}, code=403)
+        self.send_response(204)
+        for k, v in (("Access-Control-Allow-Origin", o), ("Vary", "Origin"), ("Access-Control-Allow-Methods", "GET, POST"), ("Access-Control-Allow-Headers", "Content-Type"), ("Access-Control-Max-Age", "600"), ("Content-Length", "0")): self.send_header(k, v)
+        self.end_headers()
+    def do_GET(self):
+        if not self.mine(): return self.send({}, code=403)
+        c = self.conf(); path, _, q = self.path.partition("?")
+        if path == "/": return self.send(OUTPAGE.replace("%NAME%", c["name"]).replace("%WHERE%", DOORSET["where"][bool(cloud_conf())]), "text/html")
+        if path == "/s":
+            u = self.who(); me = {"name": u.get("name", ""), "email": u.get("email", ""), "ok": u.get("ok"), "admin": u["admin"]} if u else None
+            if u and u["admin"]: me["pending"] = sum(1 for x in door_users() if x["ok"] is None and not x["admin"])
+            return self.send({"svr": VERSION, "name": c["name"], "login": bool(c["google"]), "wait": DOOR["n"], "busy": running(), "user": me})
+        if path == "/login":  # 구글 로그인 화면으로 보낸다. 돌아올 때 이 브라우저가 맞는지 보려고 state와 nonce를 쿠키에 잠깐 둔다
+            if not c["google"]: return self.send({}, code=404)
+            st, no = os.urandom(16).hex(), os.urandom(16).hex(); back = ("http://" if self.local() else "https://") + self.headers.get("Host") + "/"
+            return self.go("https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({"client_id": c["google"], "redirect_uri": back, "response_type": "id_token", "scope": "openid email profile", "nonce": no, "state": st, "prompt": "select_account"}), [self.bake("svr_n", f"{st}.{no}", 600)])
+        if path in ("/admin", "/admin/"):  # 관리자 페이지. 관리자 계정으로 로그인한 사람에게만 보인다
+            u = self.who(); return self.send(ADMINPAGE.replace("%NAME%", c["name"]), "text/html") if u and u["admin"] and path == "/admin/" else self.go("/admin/" if u and u["admin"] else "/")
+        if path == "/admin/users":
+            u = self.who(); return self.send(door_users()) if u and u["admin"] else self.send({}, code=403)
+        if path == "/admin/devices":  # 기록을 클라우드로 보내는 PC들(중심 PC의 관리자만 보고 승인한다)
+            u = self.who()
+            if not (u and u["admin"]): return self.send({}, code=403)
+            try: ds = cloud_devices() if cloud_conf() else None
+            except OSError: ds = None
+            return self.send({"on": bool(cloud_conf()), "devices": ds})
+        if path in ("/chats", "/chat"):
+            u = self.who()
+            if not u or u.get("ok") is not True: return self.send({}, code=401)
+            if path == "/chats": return self.send(chat_list(u["sub"]), more=[self.bake("svr_s", self.cookie("svr_s"), DOORSET["cookie"] * 86400)])  # 쓸 때마다 쿠키의 날을 다시 늘려, 로그아웃할 때까지 이어지게 한다
+            return self.send(chat_get(u["sub"], q[3:] if q.startswith("id=") else ""))
+        self.send({}, code=404)
+    def do_POST(self):
+        if not self.mine() or not self.friend() or (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json": return self.send({}, code=403)
+        try: n = int(self.headers.get("Content-Length") or 0)
+        except ValueError: n = -1
+        if not 0 < n <= 40000: return self.send({}, code=413)
+        try: d = json.loads(self.rfile.read(n))
+        except (ValueError, OSError): return self.send({}, code=400)
+        if not isinstance(d, dict): return self.send({}, code=400)
+        c = self.conf()
+        if self.path == "/auth":  # 구글에서 돌아온 화면이 신분 토큰을 건넨다. 진짜인지 보고 세션 표(쿠키)를 준다
+            st, _, no = self.cookie("svr_n").partition("."); gone = self.bake("svr_n", "", 0); t = d.get("id_token")
+            cl = google_claims(t, c["google"], no) if c["google"] and st and no and isinstance(t, str) and len(t) < 8000 and isinstance(d.get("state"), str) and hmac.compare_digest(d["state"].encode(), st.encode()) else None
+            if not cl: return self.send({"ok": False, "msg": "구글 로그인을 확인하지 못했습니다. 다시 해 주세요."}, code=401, more=[gone])
+            return self.send({"ok": True}, more=[gone, self.bake("svr_s", door_login(cl), DOORSET["cookie"] * 86400)])
+        if self.path == "/out": door_logout(self.cookie("svr_s")); return self.send({"ok": True}, more=[self.bake("svr_s", "", 0)])
+        if self.path not in ("/ask", "/del", "/admin/set", "/admin/dev"): return self.send({}, code=404)
+        u = self.who()
+        if not u: return self.send({"ok": False, "msg": "로그인해 주세요."}, code=401)
+        if self.path == "/admin/set":  # 관리자만: 계정을 승인하거나 막는다. 관리자 자신은 바꾸지 않는다
+            if not u["admin"]: return self.send({}, code=403)
+            ok = isinstance(d.get("ok"), bool) and isinstance(d.get("id"), str) and re.fullmatch(r"[0-9]{5,40}", d["id"]) and d["id"] != u["sub"]
+            return self.send({"ok": bool(ok and door_user(d["id"], d["ok"]))})
+        if self.path == "/admin/dev":  # 관리자만: 기록을 보내려는 PC를 승인하거나 막는다
+            if not u["admin"]: return self.send({}, code=403)
+            try: return self.send({"ok": bool(cloud_conf()) and cloud_approve(d.get("id"), d.get("ok"))})
+            except OSError: return self.send({"ok": False})
+        if u.get("ok") is not True: return self.send({"ok": False, "msg": "승인을 기다리는 중입니다."}, code=403)
+        if self.path == "/del":
+            f = chat_file(u["sub"], d.get("id"))
+            try: f and f.unlink()
+            except OSError: pass
+            CLOUDNOW["kick"] = True; return self.send({"ok": True})  # 지운 대화는 클라우드에서도 곧 지운다
+        q, cid = d.get("text"), d.get("chat")
+        if not isinstance(q, str) or not q.strip() or len(q) > DOORSET["chars"]: return self.send({"ok": False, "msg": "물음이 없거나 너무 깁니다."}, code=400)
+        q = q.strip(); old = chat_get(u["sub"], cid)
+        if not old:  # 새 대화
+            if len(chat_list(u["sub"])) >= DOORSET["chats"]: return self.send({"ok": False, "msg": "대화가 너무 많습니다. 지난 대화를 지운 뒤 다시 해 주세요."}, code=400)
+            cid = os.urandom(6).hex()
+        ms = [{"role": m["role"], "content": m["content"][:DOORSET["chars"]]} for m in old[-4:]] + [{"role": "user", "content": q}]
+        self.heads("text/plain", more=[("X-Chat", cid)]); lk, done, got, turn, warm = threading.Lock(), threading.Event(), [], [], lambda: bool(ENG) and ENG.get("url") == URL
+        def put(b):
+            with lk: self.wfile.write(b); self.wfile.flush()
+        def tick():  # 지금 무엇을 하는지(\x02와 글자 하나: q 차례를 기다림, b 두뇌를 켬, t 생각함) 바뀔 때마다 알리고, 연결이 끊기지 않게 20초마다 빈 글자를 보낸다. 화면은 이 글자들을 지운다
+            said, t0 = b"", time.time()
+            while not done.wait(min(.25, DOORSET["tick"])):
+                s = b"\x02q" if not turn else b"\x02b" if turn[0] and not warm() else b"\x02t"
+                try:
+                    if s != said and not got: put(s); said = s
+                    elif time.time() - t0 >= DOORSET["tick"]: put(b"\x01"); t0 = time.time()
+                except OSError: return dead.set()
+        dead = threading.Event()  # 기다리는 동안 화면이 닫히거나 중단을 누르면 선다: 그 물음은 두뇌에 넘기지 않는다
+        with DOORLOCK: full = DOOR["n"] > DOORSET["wait"]; DOOR["n"] += not full
+        try:
+            if full: return put("지금 기다리는 물음이 많습니다. 조금 뒤에 다시 물어봐 주세요.".encode())
+            threading.Thread(target=tick, daemon=True).start()
+            try:
+                with DOORTURN:  # 한 번에 하나씩 답한다. 나머지는 줄을 선다
+                    if dead.is_set(): raise ConnectionAbortedError
+                    turn.append(engine_on() and not warm())  # 두뇌가 꺼져 있었으면 켜지는 동안 그렇게 알린다
+                    for x in talk(ms, out=True): got.append(x); put(x.encode())
+            finally:  # 화면이 닫혀 연결이 끊겨도, 그때까지 받은 답은 대화에 남긴다
+                a = "".join(got).rpartition("\x00")[2].strip()
+                if a: chat_add(u["sub"], cid, q, a)
+        except Halt as e: self.last(put, str(e))
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError): pass
+        except Exception as e: self.last(put, f"\n답을 받지 못했습니다: {type(e).__name__}")
+        finally:
+            done.set()
+            if not full:
+                with DOORLOCK: DOOR["n"] -= 1
+    def last(self, put, s):
+        try: put(s.encode())
+        except OSError: pass
+def tunnel_cmd(c):
+    """터널 프로그램(svr 폴더의 tunnel 안 cloudflared)을 켜는 명령. 프로그램이나 터널 이름이 없으면 None(그때는 문만 열어 둔다)."""
+    exe = HOME / "tunnel" / ("cloudflared.exe" if os.name == "nt" else "cloudflared")
+    return [str(exe), "tunnel", "--no-autoupdate", "run", "--url", f"http://127.0.0.1:{c['port']}", c["tunnel"]] if c["tunnel"] and exe.is_file() else None
+def tunnel_stop():
+    p = DOOR["p"]; DOOR["p"] = None
+    try:
+        if p and p.poll() is None: p.kill(); p.wait(15)
+    except (OSError, subprocess.SubprocessError): pass
+def tunnel_sweep():
+    """지난번에 켜 두고 못 끈 터널 프로그램이 남아 있으면 끈다(번호가 같고 이름이 cloudflared인 것만)."""
+    f = HOME / "tunnel.pid"; no = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try: pid = int(f.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError): return
+    try:
+        if os.name == "nt":
+            r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace", timeout=30, creationflags=no)
+            if "cloudflared" in (r.stdout or "").lower(): subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=30, creationflags=no)
+        elif "cloudflared" in Path(f"/proc/{pid}/cmdline").read_text(errors="replace"): os.kill(pid, 15)
+    except (OSError, subprocess.SubprocessError): pass
+    try: f.unlink()
+    except OSError: pass
+def door_step():
+    """설정을 보고 바깥 문과 터널을 켜거나 끈다."""
+    c, srv = door_conf(), DOOR["srv"]
+    if srv and (not c or c["port"] != srv.server_address[1]): DOOR["srv"] = None; srv.shutdown(); srv.server_close(); srv = None
+    if c and not srv: DOOR["srv"] = srv = Server(("127.0.0.1", c["port"]), Door); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    cmd = tunnel_cmd(c) if c and srv else None; p = DOOR["p"]
+    if p and cmd != DOOR.get("cmd"): tunnel_stop(); p = None
+    if cmd and (not p or p.poll() is not None) and time.time() - DOOR["t"] > 30:  # 죽어 있으면 30초에 한 번만 다시 켠다
+        DOOR["t"] = time.time()
+        with (HOME / "tunnel.log").open("wb") as lg: DOOR["p"] = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=lg, stderr=subprocess.STDOUT, cwd=str(HOME), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        DOOR["cmd"] = cmd; (HOME / "tunnel.pid").write_text(str(DOOR["p"].pid), encoding="utf-8")
+def doorman(every=5):
+    tunnel_sweep(); atexit.register(tunnel_stop)
+    while True:
+        try: door_step(); DOOR["said"] = ""
+        except Exception as e:
+            m = f"[바깥 문] 열지 못했습니다: {type(e).__name__}"
+            if m != DOOR["said"]: DOOR["said"] = m; say(m)
+        time.sleep(every)
+# ---------- 클라우드 기록: 연습 기록(켜 둔 PC 모두)과 바깥 문의 계정·대화(중심 PC)를 Cloudflare 디비(D1)에 쌓는다 ----------
+# 받는 문(Worker)은 PC마다 스스로 만든 열쇠와 관리자의 승인을 본다. 열쇠는 이 PC의 cloud.json에만 있고 화면·기록·공유 파일로 나가지 않는다. 기본은 꺼져 있다(설정의 cloud가 true일 때만 보낸다).
+CLOUD, CLOUDIN, CLOUDLOCK, CLOUDRUN, CLOUDNOW = HOME / "cloud.json", HOME / "train" / "cloud", threading.RLock(), threading.Lock(), {"kick": True, "t": "", "err": ""}
+CLOUDSET = {"url": "https://svr-in.recordishapp.com", "every": 600, "rows": 100, "bytes": 300_000, "row": 200_000, "chat": 1_000_000}
+def cloud_conf():
+    """클라우드 기록 설정. 꺼져 있으면 None. 받는 문 주소는 정해져 있고, 설정의 cloud_url로 바꿀 수 있다."""
+    c = load(CONF, {}); u = c.get("cloud_url")
+    return {"url": u if isinstance(u, str) and re.fullmatch(r"https://[a-z0-9.-]{4,80}|http://127\.0\.0\.1:\d{2,5}", u) else CLOUDSET["url"]} if c.get("cloud") is True else None
+def cloud_me(**k):
+    """이 PC의 번호·열쇠와 어디까지 보냈는지. 번호와 열쇠는 처음에 스스로 만든다. k를 주면 그 값을 적어 둔다."""
+    with CLOUDLOCK:
+        m = load(CLOUD, None)
+        if m is None and CLOUD.exists(): raise OSError("cloud.json")  # 잠깐 못 읽었다고 열쇠를 새로 만들면 승인이 날아간다
+        if not (isinstance(m, dict) and re.fullmatch(r"[0-9a-f]{16}", str(m.get("id"))) and re.fullmatch(r"[A-Za-z0-9_-]{43}", str(m.get("key")))): m, k = {}, {"id": os.urandom(8).hex(), "key": base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode(), **k}
+        if k: m.update(k); store(CLOUD, m)
+        return m
+def cloud_call(path, **body):
+    """받는 문에 묻는다. 답에 HTTP 번호를 code로 붙여 돌려준다. 꺼져 있거나 닿지 않으면 OSError."""
+    c = cloud_conf()
+    if not c: raise OSError("off")
+    m = cloud_me(); q = urllib.request.Request(c["url"] + path, json.dumps({"id": m["id"], "key": m["key"], **body}, ensure_ascii=False).encode(), {"Content-Type": "application/json", "User-Agent": f"svr/{VERSION}"})
+    try:
+        with urllib.request.urlopen(q, timeout=30) as r: d, code = json.loads(r.read(30_000_000)), r.status
+    except urllib.error.HTTPError as e:
+        code = e.code
+        try: d = json.loads(e.read(100_000))
+        except ValueError: d = {}
+    except ValueError: raise OSError("answer")
+    return {**(d if isinstance(d, dict) else {}), "code": code}
+def cloud_need(r, what):
+    if r.get("ok") is not True: raise OSError(f"{what} {r.get('code')}")
+def cloud_step():
+    """한 번: 인사(등록과 승인 확인) → 연습 기록 보내기 → 중심 PC면 계정·대화를 보내고 다른 PC의 기록을 받는다."""
+    if not cloud_conf(): return
+    r = cloud_call("/hello", ver=VERSION, tag=device())
+    if r["code"] not in (200, 403): raise OSError(f"hello {r['code']}")
+    m = cloud_me(ok=r.get("ok") if r["code"] == 200 and r.get("ok") in (None, True) else False, boss=r.get("boss") is True)
+    if m["ok"] is not True: return
+    lines = patient(lambda: DATA.read_text(encoding="utf-8", errors="replace")).splitlines() if DATA.exists() else []
+    n = m["sent"] if type(m.get("sent")) is int and 0 <= m["sent"] <= len(lines) else 0  # 파일이 줄었으면(새로 깔았으면) 처음부터 다시 본다. 같은 줄은 디비가 한 번만 받는다
+    while n < len(lines):
+        rows, size = [], 0
+        while n < len(lines) and len(rows) < CLOUDSET["rows"] and size < CLOUDSET["bytes"]:
+            x = lines[n].strip(); n += 1
+            if not x or len(x) > CLOUDSET["row"] or PRIVATE.search(x): continue  # 개인 정보로 보이는 글이 든 줄은 보내지 않는다
+            try: ok = isinstance(json.loads(x), dict)
+            except ValueError: ok = False
+            if ok: rows.append(x); size += len(x.encode())
+        if rows: cloud_need(cloud_call("/put", kind="attempts", rows=rows), "put")
+        cloud_me(sent=n)
+    if m["boss"]: cloud_door(); cloud_pull()
+def cloud_door():
+    """중심 PC만: 바깥 문의 계정과 대화를 올린다. 바뀐 것만 올리고, 지운 대화는 디비에서도 지운다."""
+    m = cloud_me(); t = DOORUSERS.stat().st_mtime if DOORUSERS.exists() else 0
+    if t and t != m.get("users"):
+        us = load(DOORUSERS, {}); rows = [{"sub": s, "email": str(u.get("email") or "")[:200], "name": str(u.get("name") or "")[:200], "ok": u.get("ok") if isinstance(u.get("ok"), bool) else None, "t": str(u.get("t") or "")[:30]} for s, u in (us.items() if isinstance(us, dict) else []) if isinstance(u, dict) and re.fullmatch(r"[0-9]{5,40}", s)]
+        for i in range(0, len(rows), CLOUDSET["rows"]): cloud_need(cloud_call("/put", kind="users", rows=rows[i:i + CLOUDSET["rows"]]), "users")
+        cloud_me(users=t)
+    old = m.get("chats") if isinstance(m.get("chats"), dict) else {}; new = dict(old)
+    now = {f"{f.parent.name}/{f.stem}": f.stat().st_mtime for f in (DOORCHATS.glob("*/*.json") if DOORCHATS.is_dir() else []) if chat_file(f.parent.name, f.stem)}
+    try:
+        for k, t in now.items():
+            if old.get(k) == t: continue
+            sub, cid = k.split("/"); c = load(chat_file(sub, cid), {}); c = c if isinstance(c, dict) else {}; ms = chat_get(sub, cid)
+            while len(json.dumps(ms, ensure_ascii=False).encode()) > CLOUDSET["chat"]: ms = ms[2:]  # 아주 긴 대화는 뒤쪽만 올린다
+            if ms: cloud_need(cloud_call("/put", kind="chats", rows=[{"sub": sub, "id": cid, "title": str(c.get("title") or "")[:200], "t": float(c["t"]) if type(c.get("t")) in (int, float) else 0.0, "ms": ms}]), "chats")
+            new[k] = t
+        gone = [k for k in old if k not in now]
+        for i in range(0, len(gone), CLOUDSET["rows"]):
+            cloud_need(cloud_call("/put", kind="chats", rows=[], gone=[dict(zip(("sub", "id"), k.split("/"))) for k in gone[i:i + CLOUDSET["rows"]]]), "gone")
+            for k in gone[i:i + CLOUDSET["rows"]]: new.pop(k, None)
+    finally:
+        if new != old: cloud_me(chats=new)
+def cloud_pull():
+    """중심 PC만: 다른 PC들이 올린 연습 기록을 받아 둔다. 다음 연습을 시작할 때 여기서 다시 채점해(absorb) 통과한 것만 받는다."""
+    m = cloud_me(); after = m["after"] if type(m.get("after")) is int and m["after"] >= 0 else 0; got = 0
+    for _ in range(50):
+        r = cloud_call("/pull", after=after); cloud_need(r, "pull")
+        rows = [x for x in (r["rows"] if isinstance(r.get("rows"), list) else []) if isinstance(x, dict) and type(x.get("r")) is int and re.fullmatch(r"[0-9a-f]{16}", str(x.get("dev"))) and isinstance(x.get("data"), str)]
+        if not rows: break
+        CLOUDIN.mkdir(parents=True, exist_ok=True)
+        with IO:
+            for x in rows:
+                with (CLOUDIN / f"{x['dev']}.jsonl").open("a", encoding="utf-8") as f: f.write(" ".join(x["data"].splitlines()) + "\n")
+        after = max(x["r"] for x in rows); got += len(rows); cloud_me(after=after)
+    return got
+def cloud_info():
+    """이 PC의 클라우드 기록 상태(열쇠는 내주지 않는다)."""
+    m = load(CLOUD, {}); m = m if isinstance(m, dict) else {}
+    return {"on": bool(cloud_conf()), "id": str(m.get("id") or ""), "ok": m.get("ok") if isinstance(m.get("ok"), bool) else None, "boss": m.get("boss") is True, "sent": m.get("sent") if type(m.get("sent")) is int else 0, "t": CLOUDNOW["t"], "err": CLOUDNOW["err"]}
+def cloud_say(i):
+    if not i["on"]: return "클라우드 기록: 꺼짐 (켜려면: python svr.py cloud on)"
+    return f"클라우드 기록: 켜짐 / 이 PC 번호 {i['id'] or '(곧 만들어짐)'} / " + ("관리자의 승인을 기다리는 중" if i["ok"] is None else "막힘" if i["ok"] is False else f"승인됨{'(중심 PC)' if i['boss'] else ''}, 연습 기록 {i['sent']}줄까지 보냄") + (f" / 마지막 {i['t']}" if i["t"] else "") + (f" / 지금은 닿지 않음({i['err']})" if i["err"] else "")
+def cloud_switch(on=None):
+    """이 PC의 버튼 화면이나 명령으로만 켜고 끈다."""
+    if on is not None: setconf(cloud=bool(on)); CLOUDNOW.update(kick=True, err="")
+    return cloud_info()
+def cloud_devices():
+    """중심 PC만: 기록을 보내는 PC 목록(관리자 페이지에 보여 준다). 받지 못하면 None."""
+    r = cloud_call("/devices"); me = cloud_me()["id"]
+    return [{"id": str(x.get("id")), "ok": x.get("ok") if isinstance(x.get("ok"), bool) else None, "boss": x.get("boss") is True, "me": x.get("id") == me, "ver": x.get("ver") if type(x.get("ver")) is int else 0, "first": str(x.get("first") or ""), "last": str(x.get("last") or ""), "n": x.get("n") if type(x.get("n")) is int else 0} for x in r["devices"] if isinstance(x, dict)] if r.get("ok") is True and isinstance(r.get("devices"), list) else None
+def cloud_approve(dev, ok):
+    """중심 PC만: 기록을 보내려는 PC를 승인하거나 막는다."""
+    return isinstance(dev, str) and bool(re.fullmatch(r"[0-9a-f]{16}", dev)) and isinstance(ok, bool) and cloud_call("/approve", dev=dev, ok=ok).get("ok") is True
+def clouder(every=5):
+    """켜져 있는 동안 10분마다(대화를 지우거나 설정을 바꾸면 곧바로) 클라우드에 보낸다. 인터넷이 없으면 다음에 다시 한다."""
+    t0 = 0
+    while True:
+        time.sleep(every)
+        if not (CLOUDNOW["kick"] or time.time() - t0 >= CLOUDSET["every"]) or not cloud_conf(): continue
+        CLOUDNOW["kick"] = False; t0 = time.time()
+        try:
+            with CLOUDRUN: cloud_step()
+            CLOUDNOW.update(t=time.strftime("%H:%M"), err="")
+        except Exception as e: CLOUDNOW["err"] = f"{type(e).__name__}: {str(e)[:60]}"
+def app_cmd(url):
+    """버튼 화면을 주소창 없는 앱 창으로 여는 명령. 이 PC에 이미 있는 엣지나 크롬을 평소 프로필 그대로 쓴다(새로 받는 것도, 새 프로필도 없다). 기본 브라우저가 둘 중 하나면 그것을 먼저 쓴다. 쓸 수 없거나 설정 app을 false로 두었으면 None."""
+    if os.name != "nt" or os.environ.get("BROWSER") or load(CONF, {}).get("app", True) is False: return None
+    found = {}
+    for k, rel in (("edge", r"Microsoft\Edge\Application\msedge.exe"), ("chrome", r"Google\Chrome\Application\chrome.exe")):
+        for base in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+            f = Path(os.environ.get(base) or "?") / rel
+            if k not in found and f.is_file(): found[k] = f
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice") as key: first = "chrome" if "chrome" in str(winreg.QueryValueEx(key, "ProgId")[0]).lower() else "edge"
+    except Exception: first = "edge"
+    exe = found.get(first) or next(iter(found.values()), None); return [str(exe), f"--app={url}"] if exe else None
+def open_ui(url):
+    """버튼 화면을 연다. 앱 창으로 열 수 없으면 지금까지처럼 기본 브라우저로 연다."""
+    c = app_cmd(url)
+    try:
+        if c: subprocess.Popen(c, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); return
+    except OSError: pass
+    webbrowser.open(url)
 def web():
     load_tasks(); url = f"http://127.0.0.1:{PORT}"
     try: srv = Server(("127.0.0.1", PORT), Web)
@@ -1748,11 +2294,11 @@ def web():
         srv.server_close()
         if restart(): return
         srv = Server(("127.0.0.1", PORT), Web)
-    take_packs(); threading.Thread(target=watcher, daemon=True).start(); threading.Thread(target=syncer, daemon=True).start()
+    take_packs(); threading.Thread(target=watcher, daemon=True).start(); threading.Thread(target=syncer, daemon=True).start(); threading.Thread(target=doorman, daemon=True).start(); threading.Thread(target=clouder, daemon=True).start()
     if load(CONF, {}).get("share"): threading.Thread(target=sync, daemon=True).start()
     print(f"버튼 화면: {url}\n이 창은 켜 두세요. 끝내려면 Ctrl+C")
     if shutil.which("termux-open-url"): subprocess.Popen(["termux-open-url", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    else: threading.Timer(1, webbrowser.open, [url]).start()
+    else: threading.Timer(1, open_ui, [url]).start()
     try: srv.serve_forever()
     except KeyboardInterrupt: STOP.set(); print("\n껐습니다.")
 
@@ -1770,6 +2316,8 @@ def main():
         if sys.argv[1] == "rollback": return print(rollback())
         if sys.argv[1] == "unshare": return print(set_share(""))
         if sys.argv[1] == "adopt": return print(adopt())
+        if sys.argv[1] == "cloud": return print(cloud_say(cloud_switch({"on": True, "off": False}.get(sys.argv[2])) if len(sys.argv) > 2 else cloud_info()))
+        if sys.argv[1] == "chats": return print(f"바깥 문에 쌓인 대화 {chat_learn()}개를 {DOORLEARN} 에 모았습니다.")
         if sys.argv[1] == "exam": load_tasks(); return score(sys.argv[2] if len(sys.argv) > 2 else brain(), "직접 시험")
         if sys.argv[1] == "web": return web()
         return print("쓰는 법: python svr.py [web | run 분 | report | exam 모델 | share 폴더 | unshare | patch | rollback | adopt]")

@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 29  # 패치를 낼 때마다 1씩 올린다
+VERSION = 31  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1462,6 +1462,9 @@ def wiki_find(db, q, k=3, size=800, loose=True, one=False):
     ws, hit, seen, at = wiki_words(q), [], set(), None
     def add(how, r):
         if r[0] not in seen and len(hit) < k: seen.add(r[0]); hit.append((how, *r[:3], r[3][:size].strip()))
+    for i in range(len(ws) - 1 if one else 0):  # '김치 찌개'처럼 띄어 쓴 이름: 붙인 말이 제목이면 한 낱말로 본다(더 받아 둔 자료 파일에서만)
+        f = next((ws[i][0] + g for g in ws[i + 1] if db.execute("select 1 from doc where title=? union all select 1 from alias where name=? limit 1", (ws[i][0] + g,) * 2).fetchone()), None)
+        if f: ws[i:i + 2] = [[f]]; break
     for i, forms in enumerate(ws):  # 한 글자 낱말('법', '수')은 그것만 물었을 때만 제목으로 친다
         for f in forms:
             r = None if len(f) < 2 and len(ws) > 1 else db.execute("select id from doc where title=? limit 1", (f,)).fetchone() or db.execute("select doc from alias where name=? limit 1", (f,)).fetchone()
@@ -1925,18 +1928,74 @@ def story_note(old, q, a, stop=None):
     if i < 0 or "줄거리" not in text or adult_cut(text): return old  # 정한 꼴이 아니거나(거절, 빈 글) 지울 글이 섞였으면 적지 않는다
     text = text[i:]; cut = text[:STORYSET["chars"]]; line = cut.rsplit("\n", 1)[0]
     return text if len(text) <= STORYSET["chars"] else line if "줄거리" in line else cut
+# 소설 도구 둘(델리니개선 대화가 넣음). ① 뒷손질 거르개(novel_tidy): 두뇌가 쓰는 소설 글을 문장 단위로 모았다가 내보내면서, 소설이 아닌 것(독자에게 하는 안내말, 이모지, 한자·가나, --- 줄, # 제목 표시)을 뺀다. 따옴표 안의 대사는 건드리지 않는다. ② 표현 창고(novel_tips): 장면에 맞는 자연스러운 묘사 표현 몇 개를 독자의 주문 끝에 붙여 두뇌에 건넨다.
+# 둘 다 낱말 규칙이라 다 잡지는 못하고, 두뇌의 글솜씨 자체를 올리지는 못한다. 설정의 novel_tidy, novel_tips를 false로 두면 끈다.
+NOVELSET = {"tips": 3, "keep": 20}  # 한 번에 건네는 표현 수(진짜 두뇌로 아홉 개를 줘 보니 글 첫머리에 통째로 늘어놓아서 셋으로 줄였다), 거르고 남은 글이 이 글자 수보다 적으면(두뇌가 소설을 안 쓰고 말만 한 것) 거르지 않은 글을 그대로 보여 준다
+NOVELMETA = (r"원하시(?:면|는|나요|다면)|드리겠|드릴게요|드릴까요|말씀해\s*주|(?:알려|추가해|요청해|골라|정해)\s*주(?:세요|시면|십시오)|요청하신|반영하겠|겠습니다[.!~\s]*$|(?:해\s*주세요|주십시오)[.!~\s]*$"
+             r"|(?:할까요|볼까요|싶으신가요|어떠신가요|어떠세요|어떨까요)\?\s*$|수도\s*있습니다[.!~\s]*$|피드백\s*(?:을|를)?\s*주|도움이\s*(?:되셨|필요하시)|감사합니다[.!~\s]*$")  # 따옴표 밖에서 독자에게 하는 말(약속, 부탁, 되묻기): 소설 문장이 아니다
+NOVELHELLO = r"(?:네|넵|좋아요|좋습니다|알겠습니다|물론(?:입니다|이죠|이에요)?|그럼요)[,.!~\s]*"  # 답의 첫머리에 혼자 서 있는 대답
+NOVELJUNK = r"[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D]|[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF\u3040-\u30FF]+"  # 이모지, 한자·가나
+NOVELTIP = "[이 대목에 쓸 만한 표현. 장면에 맞는 것만 알맞은 자리에 한 번씩 넣고, 맞지 않으면 쓰지 않는다. 이 표현들을 늘어놓으며 글을 시작하지 않는다. 영어 낱말이나 외래어를 늘어놓지 말고 쉬운 우리말로, 독자에게 하는 안내말 없이 소설 문장만 쓴다]"
+EXPRS = {  # 갈래: (주문에 이 말이 있으면 고른다, 표현들)
+    "생김새": (r"외모|생김새|얼굴|모습|몸매|체형|머리|눈동자|입술|가슴|허리|다리|피부|옷|차림|묘사", ("어깨에 닿을락 말락 한 단발머리", "웃을 때마다 눈꼬리가 부드럽게 휘어졌다", "햇볕에 살짝 그을린 피부", "허리선이 드러나는 얇은 니트", "쇄골 위에서 가는 목걸이가 흔들렸다", "걸을 때마다 치맛자락이 무릎 위에서 살랑거렸다", "블라우스 아래로 풍만한 가슴선이 은근히 드러났다", "잘록한 허리에서 골반으로 이어지는 곡선", "길고 곧게 뻗은 다리", "도톰한 입술에 옅은 윤기가 돌았다", "물기 어린 듯 깊은 눈동자", "셔츠 위로도 드러나는 넓은 어깨")),
+    "눈길과 표정": (r"눈빛|시선|눈길|표정|바라|쳐다|웃|미소|눈을", ("시선이 마주치자 먼저 눈을 피했다", "입꼬리가 저도 모르게 올라갔다", "속눈썹이 가늘게 떨렸다", "눈길이 입술에 잠깐 머물렀다 떨어졌다", "장난기 어린 눈으로 올려다보았다", "웃음을 참느라 볼 안쪽을 깨물었다", "한참을 말없이 바라보기만 했다")),
+    "목소리와 말": (r"목소리|말투|속삭|대사|대화|말을", ("낮게 가라앉은 목소리", "귓가에 닿을 듯 말 듯 속삭였다", "말끝이 살짝 떨렸다", "웃음기 섞인 목소리로 되물었다", "숨을 한 번 고르고 나서야 입을 열었다", "대답 대신 고개만 작게 끄덕였다")),
+    "설렘과 긴장": (r"설레|두근|긴장|떨리|심장|아슬|유혹|끌리|썸", ("심장이 귀 옆에서 뛰는 것 같았다", "손끝이 닿은 자리가 오래 화끈거렸다", "숨소리마저 들킬까 봐 조심스러웠다", "한 걸음만 더 다가서면 닿을 거리였다", "모르는 척했지만 귀 끝이 붉게 달아올랐다", "마른침을 삼키는 소리가 유난히 크게 들렸다")),
+    "닿는 순간": (r"손을|손이|잡|안아|안기|포옹|키스|입맞|스치|닿|어루만|쓰다듬", ("손등이 스치자 둘 다 잠깐 말을 잃었다", "그의 손이 허리를 감싸 당겼다", "입술이 닿기 직전, 숨이 섞였다", "목덜미에 따뜻한 숨결이 내려앉았다", "깍지 낀 손에 천천히 힘이 들어갔다", "어깨에 기댄 머리의 무게가 기분 좋게 느껴졌다")),
+    "분위기": (r"밤|새벽|조명|불빛|방|침실|호텔|술|와인|카페|비가|빗|창|바다|분위기", ("스탠드 불빛이 벽에 긴 그림자를 드리웠다", "창밖으로 빗소리가 낮게 깔렸다", "와인 잔에 남은 온기가 손바닥에 번졌다", "도시의 불빛이 커튼 틈으로 가늘게 새어 들었다", "시계 초침 소리만 또렷하게 들렸다", "식어 가는 커피 향이 둘 사이에 머물렀다")),
+    "몸짓": (r"걷|걸어|다가|일어|앉|돌아|움직|몸짓|행동", ("머리카락을 귀 뒤로 넘기며 고개를 기울였다", "넥타이를 느슨하게 풀어 내렸다", "한 발짝 물러서려다 그대로 멈췄다", "소매를 걷어 올린 팔뚝에 힘줄이 도드라졌다", "문에 등을 기대고 천천히 숨을 내쉬었다", "잔을 내려놓는 손이 조금 늦었다")),
+    "속마음": (r"마음|감정|그리|외로|질투|후회|망설|고민|생각|심리", ("하고 싶은 말이 목 끝에서 맴돌았다", "괜찮다고 말하면서도 가슴 한쪽이 서늘했다", "오래 눌러 둔 마음이 한꺼번에 밀려왔다", "돌아서면 후회할 것을 알고 있었다", "질투라는 걸 인정하고 싶지 않았다", "이 순간이 조금만 더 길었으면 했다")),
+    "끝맺음": (r"끝내|끝나|끝으로|마무리|결말|다음\s*날|여운", ("아침 햇살이 흐트러진 이불 위로 번졌다", "문이 닫힌 뒤에도 향기는 한참 남아 있었다", "그날 밤 일은 누구도 먼저 꺼내지 않았다", "돌아가는 길, 자꾸 입가에 웃음이 걸렸다")),
+}
+def novel_tips(ask, used="", rnd=random):
+    """독자의 주문 끝에 붙여 두뇌에 건넬 표현 몇 개(많아야 NOVELSET['tips']개). ask는 독자의 주문, used는 이 대화에서 이미 쓴 글: 주문에 맞는 갈래에서 고르고(맞는 갈래가 없으면 늘 쓸 만한 두 갈래에서 하나씩), 이미 쓴 표현은 다시 주지 않는다. 고를 때마다 다른 표현이 나오게 섞는다. 줄 것이 없으면 ''."""
+    cats = [k for k, (p, _) in EXPRS.items() if re.search(p, str(ask))]; n = NOVELSET["tips"] if cats else 2; cats = (cats or ["눈길과 표정", "분위기"])[:n]
+    pools = [rnd.sample([x for x in EXPRS[k][1] if x[:10] not in str(used)], k=len([x for x in EXPRS[k][1] if x[:10] not in str(used)])) for k in cats]; got = []
+    while len(got) < n and any(pools):  # 갈래를 돌아가며 하나씩
+        for p in pools:
+            if p and len(got) < n: got.append(p.pop())
+    return NOVELTIP + "\n" + "\n".join(f"- {x}" for x in got) if got else ""
+def novel_tidy(st, x=None):
+    """두뇌가 쓰는 소설 글 조각 x를 받아, 내보내도 되는 만큼(끝난 문장까지)을 다듬어 돌려준다. x가 None이면 남은 것을 마저 내보낸다. st는 답 하나 동안 들고 다니는 빈 dict.
+    문장마다: 이모지·한자·가나와 # 제목 표시를 지우고, --- 같은 줄과 따옴표 밖에서 독자에게 하는 안내말 문장은 통째로 뺀다. 빈 줄은 둘까지만 둔다.
+    거르고 남은 글이 너무 적으면(두뇌가 소설 대신 말만 했거나 거절한 것) 끝에서 \\x00과 함께 원래 글을 그대로 내준다: 화면과 대화 기록은 \\x00 뒤의 글만 쓴다."""
+    buf = st.get("buf", "") + (x or ""); st["raw"] = st.get("raw", "") + (x or ""); segs, k = [], 0
+    for m in re.finditer(r"[.!?…。]+[\"'”’」』)\]*]*(?=\s)|\n+", buf): segs.append(buf[k:m.end()]); k = m.end()
+    if x is None and buf[k:]: segs.append(buf[k:]); k = len(buf)
+    st["buf"] = buf[k:]; out = ""
+    for s in segs:
+        body = re.sub(r"[ \t]{2,}", " ", re.sub(r"(?m)^[ \t]*#{1,6}[ \t]+", "", re.sub(r"[(（]\s*[)）]", "", re.sub(NOVELJUNK, "", s)))); o, q = [], st.get("inq", False)
+        for ch in body:  # 따옴표 밖의 글만 모은다(대사 속의 "하겠습니다"는 소설이다)
+            if ch == '"': q = not q
+            elif ch in "“「『": q = True
+            elif ch in "”」』": q = False
+            elif not q: o.append(ch)
+        st["inq"] = q and not s.endswith("\n"); o = re.sub(r"[*_`~]", "", "".join(o)).strip(" \t\r\n'’)]"); core = body.strip(); lead = len(body) - len(body.lstrip("\n"))
+        key = re.sub(r"\s+", " ", core); again = key in st.setdefault("seen", set()) and len(key) >= 12; st["seen"].add(key)  # 같은 문장을 한 답에서 또 쓰면(작은 두뇌가 맴도는 것) 두 번째부터 뺀다
+        if again or not core.strip("*_`~ ") or re.fullmatch(r"[-*_=~—─·•\s]{3,}", core) or o and (re.search(NOVELMETA, o) or re.search(r"(?:[A-Za-z]+[ ,]+){3}[A-Za-z]+", o)) or not st.get("any") and re.fullmatch(NOVELHELLO, o):  # 따옴표 밖에 영어 낱말이 넷 넘게 이어진 문장도 뺀다
+            st["gap"] = st.get("gap", 0) + body.count("\n"); continue
+        gap = st.get("gap", 0) + lead; text = body.strip("\n")
+        out += ("\n" * min(2, gap) if st.get("any") else "") + (text.lstrip() if gap or not st.get("any") else text); st["gap"] = len(body) - len(body.rstrip("\n")); st["any"] = True
+    st["kept"] = st.get("kept", "") + out; raw = st["raw"].strip()
+    if x is None and st["kept"].strip() != raw and len(st["kept"].strip()) < NOVELSET["keep"]: return "\x00" + raw
+    return out
 def adult_talk(messages, c, note=""):
     """성인 소설의 답: 도구도 자료 찾기도 없이 소설가 머리말로만 쓴다. note는 그 대화에 적어 둔 설정(인물·배경·줄거리): 머리말 뒤에 붙여 이름과 설정이 흔들리지 않게 한다(27판). 부탁한 말(과 그 뒤에 이어 달라고 한 말)에 막는 것이 있으면 두뇌를 켜지 않고, 쓰는 글에 미성년자로 볼 인물의 성적인 장면이 나오면 그 자리에서 멈추고 지운다. 막은 물음과 지운 글은 대화에 남지 않는다(Halt)."""
     bad = adult_check("\n".join(adult_ask(messages) or [str(next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "") or "")]), c)
     if bad: raise Halt(ADULTNO[bad[0]].format(f"'{bad[1]}'"))
-    past = [{"role": m["role"], "content": str(m.get("content") or "")} for m in messages[-6:] if m.get("role") in ("user", "assistant")]; text = ""
+    past = [{"role": m["role"], "content": str(m.get("content") or "")} for m in messages[-6:] if m.get("role") in ("user", "assistant")]; text = ""; st = {}; tidy = c.get("novel_tidy") is not False
+    tip = novel_tips(past[-1]["content"], "\n".join(m["content"] for m in past if m["role"] == "assistant")) if c.get("novel_tips") is not False and past and past[-1]["role"] == "user" else ""
+    if tip: past[-1] = {"role": "user", "content": past[-1]["content"] + "\n\n" + tip}  # 표현 창고(30판): 장면에 맞는 묘사 표현 몇 개를 이번 주문 끝에 붙여 건넨다(머리말에 넣으면 물음마다 머리말이 달라져 엔진이 앞의 글을 처음부터 다시 읽는다). 대화에 남는 글은 바뀌지 않는다
     for d in deltas({"model": brain(chat=True), "stream": True, "reasoning_effort": "none", "max_tokens": ADULTSET["tokens"], "temperature": ADULTSET["temp"], "messages": [{"role": "system", "content": ADULTRULE + (f"\n\n[이 소설에 대해 적어 둔 것. 이름과 설정을 그대로 지켜서 쓴다]\n{note}" if note else "")}] + past}):
         x = d.get("content")
-        if x and "</think>" in x: x = "\x00" + x.split("</think>")[-1].lstrip(); text = ""
+        if x and "</think>" in x: x = x.split("</think>")[-1].lstrip(); text = ""; st = {}; yield "\x00"
         if not x: continue
-        text += x.lstrip("\x00"); bad = adult_cut(text)
+        text += x; bad = adult_cut(text)  # 지울 글인지는 거르기 전의 글 전체로 본다
         if bad: yield "\x00"; raise Halt(ADULTNO["cut"].format(f"'{bad}'"))
-        yield x
+        x = novel_tidy(st, x) if tidy else x  # 뒷손질 거르개(30판): 끝난 문장까지만 다듬어 내보낸다
+        if x: yield x
+    x = novel_tidy(st) if tidy else ""
+    if x: yield x
 def talk(messages, out=False, who=None, chat=None, adult=False):
     """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다. out은 바깥 문으로 온 물음: 자료 폴더는 찾지 않는다. who는 그 물음의 계정, chat은 그 대화 번호(메모와 지난 대화 찾기에 쓴다. 이 PC의 대화는 local). adult는 성인 소설을 부탁한 물음(바깥 문이 adult_ask로 가려 넘긴다)."""
     c = {**load(CONF, {}), "_out": bool(out), "_who": who if out else "local", "_chat": chat}; q = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "")
@@ -2321,7 +2380,7 @@ OUTPAGE = r"""<!DOCTYPE html><html lang="ko" class="%THEME%"><head><meta charset
 :root.light{color-scheme:light;--bg:#faf9f5;--side:#f0eee6;--tx:#1f1e1d;--dim:#73726c;--line:#e0ddd1;--box:#fff;--hi:#e8e6dc;--ac:#3d8526;--on:#fff;--bad:#b53333;--ok:#3c7a4a;--sh:0 4px 20px rgba(0,0,0,.07)}
 *{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg)}
 body{display:flex;color:var(--tx);font:16px/1.65 system-ui,-apple-system,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif}
-h1,#hello,#gh,.a em{font-family:ui-serif,Georgia,Cambria,"Times New Roman",Times,serif}.hide{display:none!important}
+h1,#hello,#gh{font-family:ui-serif,Georgia,Cambria,"Times New Roman",Times,serif}.hide{display:none!important}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}button:focus-visible,a:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 main{flex:1;min-width:0;display:flex;flex-direction:column}
 header{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 16px}h1{margin:0;font-size:19px;font-weight:500;white-space:nowrap}#ver,#ok{font-size:12px;color:var(--dim);white-space:nowrap}#ok{margin-left:auto;color:var(--ok)}#ok.bad,#ge{color:var(--bad)}
@@ -2332,7 +2391,7 @@ header{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 16px
 #chat{flex:1;min-height:0;display:flex;flex-direction:column}#log{flex:1;min-height:0;overflow-y:auto;padding:18px 16px 8px}
 #chat.new{justify-content:center;padding-bottom:12vh}#chat.new #log{flex:none;overflow:visible;padding-bottom:22px}#hello{display:none;text-align:center;font-size:34px;line-height:1.25}#chat.new #hello{display:block}
 .m{max-width:748px;margin:0 auto 22px}.m em{display:block;font-style:normal;white-space:pre-wrap;word-break:break-word}
-.u{display:flex;justify-content:flex-end}.u em{max-width:86%;background:var(--hi);border-radius:16px;padding:9px 16px}.m em{font-size:15px}.a em{line-height:1.7}.a em b{font-weight:700}
+.u{display:flex;justify-content:flex-end}.u em{max-width:86%;background:var(--hi);border-radius:16px;padding:9px 16px}.m em{font-size:16.5px;line-height:24.2px}.a em b{font-weight:700}
 .w em:empty::before{content:attr(data-s);color:var(--dim);font:14px/1.7 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif}.w em::after{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ac);margin-left:7px;animation:pu 1.1s ease-in-out infinite}
 #dock{width:100%;max-width:780px;margin:0 auto;padding:0 14px 10px}.box{display:block;background:var(--box);border:1px solid var(--line);border-radius:20px;padding:13px 12px 10px 17px;box-shadow:var(--sh);cursor:text}.box:focus-within{border-color:var(--dim)}
 textarea{display:block;width:100%;font:inherit;color:var(--tx);background:none;border:0;outline:0;padding:1px 0;resize:none}::placeholder{color:var(--dim)}

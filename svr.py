@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 28  # 패치를 낼 때마다 1씩 올린다
+VERSION = 29  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1732,6 +1732,9 @@ TOOLS = {"calc": (calc, "계산기", tooldef("calc", "숫자 계산을 정확히
 USED = r"(?m)^\[(?:" + "|".join(dict.fromkeys(t[1] for t in TOOLS.values())) + r")\][^\n]*\n?"
 WRITES = r"써\s*줘|써\s*주|작성|지어|만들어|짜\s*줘|짜\s*주|번역|옮겨|영어로|일본어로|중국어로|한국어로"  # 새로 써 달라는 말
 MAKES = WRITES + r"|코드|함수|프로그램|파이썬|자바스크립트|python|javascript|html|css|sql|json"  # 새로 쓰는 일(코딩 이야기 포함)
+HOWMADE = r"(?:어떻게|어떡해|뭘로|뭐로|무엇으로|무얼로|어디서|어디에서|누가|언제|왜|집에서)[^\n]{0,12}(?:만들어|지어)(?!\s*(?:줘|주|달|봐\s*줘|드려|내\s*줘))|만들어\s*(?:먹는|쓰는|지는|지나|져|진|졌)"  # 만드는 법이나 만들어지는 까닭을 묻는 말: 만들어 달라는 부탁이 아니다(29판)
+DIGITAL = r"코드|함수|프로그램|파이썬|자바스크립트|python|javascript|html|css|sql|json|앱|어플|웹|사이트|홈페이지|블로그|채널|계정|아이디|엑셀|시트|파일|폴더|문서|이력서|메일|게임|그래프|피피티|ppt|봇"  # 컴퓨터로 만드는 것: 자료에 없으니 두뇌가 바로 답한다
+def how_made(low): return bool(re.search(HOWMADE, low)) and not re.search(DIGITAL, low)
 CHATTER = r"\W*(?:[ㅋㅎㅠㅜㅇㄴㄱ]+|(?:나\s*|너무\s*|아\s*)*심심(?:해|하다|하네|한데)|(?:지금\s*|너\s*)?(?:뭐|모)\s*해|배고(?:파|프다)|졸려|피곤(?:해|하다)|힘들(?:어|다)|잘\s*자|고마워요?|감사(?:해요|합니다))\W*"  # 자료를 찾을 일이 없는 짧은 말(28판)
 def hello(q):
     """인사뿐인 말이나 "넌 뭘 할 수 있어?" 같은 말인가. 이런 말에 도구를 내밀면 도구 이름을 늘어놓는다."""
@@ -1818,7 +1821,7 @@ def offer(q, who=None):
     q = str(q or "").strip(); has = given(q); head = re.split(r"\n\s*\n|[:：]\s+", q, 1)[0] if has else q; low = (head if len(head) >= 8 else q).lower()
     big = has and len(q) > 200; names = ["calc"] if re.search(r"\d", q) and (re.search(SUMS, low) or not big and re.search(ASKS, low)) else []
     if re.search(WHENS, low) and not (big or re.search(MAKES, low) or has and re.search(WORKS, low)): names += ["date_info", "date_add", "days_between"]  # 긴 글을 받았으면 날짜는 그 글에서 읽는다. 해 없는 날짜는 머리말에서 미리 풀어 준다(ahead)
-    if not has and not re.search(WRITES, low) and (not re.search(MAKES, low) or re.search(KNOWS, low)) and not hello(q) and not re.search(PICKS, low): names.append("search_docs")
+    if not has and (how_made(low) or not re.search(WRITES, low) and (not re.search(MAKES, low) or re.search(KNOWS, low))) and not hello(q) and not re.search(PICKS, low): names.append("search_docs")
     if not has and not hello(q) and account(who) and re.search(PASTS, low): names = [x for x in names if x != "search_docs"] + ["search_chats"]  # 전에 나눈 대화를 물으면 자료 대신 그 계정의 지난 대화에서 찾는다
     return names
 def use_tool(name, args, c=None, ask=""):

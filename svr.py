@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 35  # 패치를 낼 때마다 1씩 올린다
+VERSION = 38  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1606,11 +1606,11 @@ def more_info(f):
         return re.sub(r"[\]\[\n]", " ", name)[:40], "en" if lang == "en" else "ko"
     except Exception: return None
 def more_files(c=None):
-    """위키백과 말고 더 받아 둔 자료 파일들: (파일, 이름, 말)을 다섯 개까지. 설정 wiki_more에 적은 파일들, 없으면 위키백과 파일과 같은 폴더의 다른 .db 파일."""
+    """위키백과 말고 더 받아 둔 자료 파일들: (파일, 이름, 말)을 여덟 개까지(36판. 그 전에는 다섯). 설정 wiki_more에 적은 파일들, 없으면 위키백과 파일과 같은 폴더의 다른 .db 파일."""
     c = load(CONF, {}) if c is None else c; wk = wiki_file(c); ps = c.get("wiki_more"); out = []
     try: fs = [Path(p) for p in ps if isinstance(p, str) and p] if isinstance(ps, list) else sorted(f for f in wk.parent.glob("*.db") if f.resolve() != wk) if wk else []  # 위키백과 파일이 없으면 옆의 파일도 찾지 않는다
     except OSError: fs = []
-    for f in fs[:5]:
+    for f in fs[:8]:
         try:
             f = f.resolve(); key = (str(f), f.stat().st_mtime)
             if key not in MOREDB: MOREDB[key] = more_info(f)
@@ -1732,7 +1732,7 @@ TOOLS = {"calc": (calc, "계산기", tooldef("calc", "숫자 계산을 정확히
     "save_note": (keep_note, "메모", tooldef("save_note", "사용자가 기억해 달라고 한 것을 적어 둔다. 다음 대화에서도 쓸 수 있다.", text="적어 둘 내용을 한 문장으로. 예: 사용자의 생일은 3월 2일이다")),
     "forget_note": (drop_note, "메모", tooldef("forget_note", "적어 둔 메모를 지운다.", text="지울 메모에 든 낱말. 예: 생일. 모두 지우려면 모두")),
     "search_chats": (find_chats, "지난 대화", tooldef("search_chats", "사용자와 전에 나눈 대화에서 찾는다. 지난번에, 전에 말한 것을 물으면 이것으로 찾는다.", query="찾을 낱말들. 예: 식당 이름"))}
-USED = r"(?m)^\[(?:" + "|".join(dict.fromkeys(t[1] for t in TOOLS.values())) + r")\][^\n]*\n?"
+USED = r"(?m)^\[(?:" + "|".join(dict.fromkeys(t[1] for t in TOOLS.values())) + r"|사주)\][^\n]*\n?"
 WRITES = r"써\s*줘|써\s*주|작성|지어|만들어|짜\s*줘|짜\s*주|번역|옮겨|영어로|일본어로|중국어로|한국어로"  # 새로 써 달라는 말
 MAKES = WRITES + r"|코드|함수|프로그램|파이썬|자바스크립트|python|javascript|html|css|sql|json"  # 새로 쓰는 일(코딩 이야기 포함)
 HOWMADE = r"(?:어떻게|어떡해|뭘로|뭐로|무엇으로|무얼로|어디서|어디에서|누가|언제|왜|집에서)[^\n]{0,12}(?:만들어|지어)(?!\s*(?:줘|주|달|봐\s*줘|드려|내\s*줘))|만들어\s*(?:먹는|쓰는|지는|지나|져|진|졌)"  # 만드는 법이나 만들어지는 까닭을 묻는 말: 만들어 달라는 부탁이 아니다(29판)
@@ -1996,12 +1996,284 @@ def adult_talk(messages, c, note=""):
         if x: yield x
     x = novel_tidy(st) if tidy else ""
     if x: yield x
+# ---------- 사주(명리학): 여덟 글자 셈과 적어 둔 풀이. 두뇌에 맡기지 않고 svr가 직접 셈해 답한다(작은 두뇌는 글자를 지어낸다). 델리니개선 대화가 넣음 ----------
+# 정한 기준: 해는 입춘, 달은 절기가 드는 시각에 바뀐다. 시는 동경 127.5도의 시각(지금 표준시에서 30분을 뺀 것)으로 보아 자시가 23:30에 시작하고, 자시가 되면 다음 날로 친다. 서머타임과 옛 표준시(1954~1961년의 8시간 30분)는 되돌려 셈한다. 유파마다 다른 곳은 답에 적어 알린다.
+SJGAN, SJJI = "갑을병정무기경신임계", "자축인묘진사오미신유술해"
+SJGANH, SJJIH = "甲乙丙丁戊己庚辛壬癸", "子丑寅卯辰巳午未申酉戌亥"
+SJEL, SJGE, SJJE = "목화토금수", [0, 0, 1, 1, 2, 2, 3, 3, 4, 4], [4, 2, 0, 0, 2, 1, 1, 2, 3, 3, 2, 4]  # 다섯 기운의 이름, 천간과 지지의 기운
+SJMAIN = [9, 5, 0, 1, 4, 2, 3, 5, 6, 7, 4, 8]  # 지지 속의 으뜸 천간(본기): 십신은 이것으로 본다
+SJTEN = ["비견", "겁재", "식신", "상관", "편재", "정재", "편관", "정관", "편인", "정인"]
+SJANI = ["쥐", "소", "호랑이", "토끼", "용", "뱀", "말", "양", "원숭이", "닭", "개", "돼지"]
+SJLUNAR = "3d16d26207524c0ea538b64a5c064b440a9b30955656056a400b592a57525007523adb25600b25480a4b32b29b580aad44056a2c4b69520ba93efb52640d924c0d2536ba4d5c09564602b52e95ad5606d4400da92c5d92500e923acd265e0527480a5732b2b6580ada4406d42e6ea95207493cf693620a934c052b34ca5b5a096d460b6a329b54560ba4400b492a5a93500a9538f52b5e052d480aad34b56a580db2440da42e7d49540d4a3d1a95620a964c055636cab55a0ad54606d2308ea5560ea5400e4a2a6c964e0a9b3af5565e056a480b5934b7525a07524207252c964b520a4b3d12ab6002ad4a056b36cb695c0da9460d92309b25560d25415a4d640a564e02b638d5ad6006d4480da934bd925a0e92440d262c6a56500a573d12b6620b5a4c06d436aec95c07494606932e952754052b3e0a5b2a555a4e036a38fb55600ba44a0b4932ba93580a9542052d2c6a5d500aad3d35aa6205d24c0da536bd4a5c0d4a460a9530952d5405563e0ab52a55aa5006d238cea55e0ea54a0e4a34ac96560c9b42055a2c6ad5520b693d77526207524c0b2536d64b5a0a4b4404ab2ea55b54056d3e0b692a5b52500d923afd255e0d25480a4d32b4ad5802b64005b52c6da9"  # 음력 1900~2050년. 한 해에 여섯 글자(16진수): 설날이 1월 1일에서 며칠 뒤인가, 윤달이 몇 월 뒤인가, 달마다 큰달인가
+SJVSOP = ((3341656, 4.6692568, 6283.07585), (34894, 4.6261, 12566.1517), (3497, 2.7441, 5753.3849), (3418, 2.8289, 3.5231), (3136, 3.6277, 77713.7715), (2676, 4.4181, 7860.4194), (2343, 6.1352, 3930.2097), (1324, .7425, 11506.7698), (1273, 2.0371, 529.691), (1199, 1.1096, 1577.3435), (990, 5.233, 5884.927), (902, 2.045, 26.298), (857, 3.508, 398.149), (780, 1.179, 5223.694), (753, 2.533, 5507.553), (505, 4.583, 18849.228), (492, 4.205, 775.523), (357, 2.92, .067), (317, 5.849, 11790.629), (284, 1.899, 796.298), (271, .315, 10977.079), (243, .345, 5486.778), (206, 4.806, 2544.314), (205, 1.869, 5573.143), (202, 2.458, 6069.777), (156, .833, 213.299), (132, 3.411, 2942.463), (126, 1.083, 20.775))
+def sj_sun(jd):
+    """그 때(율리우스일, 역학시) 해의 겉보기 황경(도). 지구 궤도 식(VSOP87)의 큰 항만 쓴다."""
+    t = (jd - 2451545) / 365250; s = lambda rows: sum(a * math.cos(b + c * t) for a, b, c in rows)
+    x = 175347046 + s(SJVSOP) + t * (628331966747 + s(((206059, 2.678235, 6283.07585), (4303, 2.6351, 12566.1517), (425, 1.59, 3.523), (119, 5.796, 26.298), (109, 2.966, 1577.344), (93, 2.59, 18849.23), (72, 1.14, 529.69), (68, 1.87, 398.15), (67, 4.41, 5507.55)))) + t * t * (52919 + s(((8720, 1.0721, 6283.0758), (309, .867, 12566.152)))) + t ** 3 * s(((289, 5.844, 6283.076),))
+    T = t * 10; om, l0 = math.radians(125.04452 - 1934.136261 * T), math.radians(280.4665 + 36000.7698 * T); r = 1.00014 - .01671 * math.cos(math.radians(357.52911 + 35999.05029 * T))
+    return (math.degrees(x / 1e8) + 180 + (-.0903 - 20.4898 / r - 17.2 * math.sin(om) - 1.32 * math.sin(2 * l0) + .21 * math.sin(2 * om)) / 3600) % 360
+def sj_term(year, deg):
+    """그 해에 해가 황경 deg에 이르는 때(UTC). 입춘은 315도, 소한은 285도."""
+    dts = ((1900, -3), (1910, 10), (1920, 21), (1930, 24), (1940, 24), (1950, 29), (1960, 33), (1970, 40), (1980, 51), (1990, 57), (2000, 64), (2010, 66), (2020, 69), (2060, 80))
+    jd = 2451545 + (year - 2000) * 365.2422 + ((deg - 280) % 360) * 365.2422 / 360
+    for _ in range(8): jd += ((deg - sj_sun(jd) + 180) % 360 - 180) * 365.2422 / 360
+    y = min(max(year, 1900), 2059); (a, p), (b, q) = next((u, v) for u, v in zip(dts, dts[1:]) if u[0] <= y < v[0])
+    return datetime.datetime(2000, 1, 1, 12) + datetime.timedelta(days=jd - 2451545, seconds=-(p + (q - p) * (y - a) / (b - a)))
+def sj_zone(t):
+    """그 때 우리나라 시계가 UTC보다 몇 분 앞섰는지 (표준시, 서머타임)."""
+    D = datetime.datetime; sun = lambda y, m, d: D(y, m, d) + datetime.timedelta(days=(6 - D(y, m, d).weekday()) % 7)  # 그 날이나 그 뒤의 첫 일요일
+    base = 508 if t < D(1908, 4, 1) else 510 if t < D(1912, 1, 1) else 540 if t < D(1954, 3, 21) else 510 if t < D(1961, 8, 10) else 540; y = t.year
+    span = {1948: (D(1948, 6, 1), D(1948, 9, 13)), 1949: (D(1949, 4, 3), D(1949, 9, 11)), 1950: (D(1950, 4, 1), D(1950, 9, 10)), 1951: (D(1951, 5, 6), D(1951, 9, 9)), 1955: (D(1955, 5, 5), D(1955, 9, 9)), 1956: (D(1956, 5, 20), D(1956, 9, 30))}.get(y)
+    if 1957 <= y <= 1960: span = (sun(y, 5, 1), sun(y, 9, 18))
+    if y in (1987, 1988): span = (sun(y, 5, 8) + datetime.timedelta(hours=2), sun(y, 10, 8) + datetime.timedelta(hours=3))
+    return base, 60 if span and span[0] <= t < span[1] else 0
+def sj_solar(y, m, d, leap=False):
+    """음력 날짜를 양력으로. 없는 날이면 ValueError."""
+    if not 1900 <= y <= 2050: raise ValueError("음력은 1900년부터 2050년까지만 바꿀 수 있어요.")
+    v = int(SJLUNAR[(y - 1900) * 6:(y - 1900) * 6 + 6], 16); first, lp, bits = v >> 17, v >> 13 & 15, v & 8191
+    if leap and lp != m: raise ValueError(f"음력 {y}년에는 윤{m}월이 없어요." + (f" 그 해의 윤달은 윤{lp}월이에요." if lp else " 그 해에는 윤달이 없어요."))
+    if not 1 <= m <= 12: raise ValueError("달은 1월부터 12월까지예요.")
+    i = m - 1 + (1 if lp and (m > lp or leap) else 0); size = 29 + (bits >> i & 1)
+    if not 1 <= d <= size: raise ValueError(f"음력 {y}년 {'윤' if leap else ''}{m}월은 {size}일까지예요.")
+    return datetime.date(y, 1, 1) + datetime.timedelta(days=first + sum(29 + (bits >> j & 1) for j in range(i)) + d - 1)
+def sj_lunar(day):
+    """양력 날짜를 음력 (해, 달, 날, 윤달인가)으로. 표에 없는 때면 None."""
+    for y in (day.year, day.year - 1):
+        if not 1900 <= y <= 2050: continue
+        v = int(SJLUNAR[(y - 1900) * 6:(y - 1900) * 6 + 6], 16); n = (day - datetime.date(y, 1, 1)).days - (v >> 17); lp = v >> 13 & 15
+        if n < 0: continue
+        for i in range(13 if lp else 12):
+            size = 29 + (v >> i & 1)
+            if n < size: return y, i + 1 - (1 if lp and i >= lp else 0), n + 1, bool(lp and i == lp)
+            n -= size
+    return None
+def sj_day(d): return (d.toordinal() + 14) % 60  # 그 날의 60갑자 차례(0 갑자)
+def sj_pillars(day, clock=None):
+    """양력 날짜와 시각(시, 분)으로 네 기둥을 셈한다. 기둥은 60갑자 차례. clock이 없으면 시 기둥은 None이고 그 날 낮 12시로 본다."""
+    wall = datetime.datetime(day.year, day.month, day.day, *(clock or (12, 0))); base, dst = sj_zone(wall); utc = wall - datetime.timedelta(minutes=base + dst); loc = utc + datetime.timedelta(minutes=510)
+    terms = sorted((sj_term(y, (285 + 30 * k) % 360), y, k) for y in (day.year - 1, day.year, day.year + 1) for k in range(12))  # k: 0 소한(축월), 1 입춘(인월) …
+    i = max(j for j, x in enumerate(terms) if x[0] <= utc); _, ty, k = terms[i]; y = ty - (k == 0); yp = (y - 4) % 60
+    mj = (k + 1) % 12; mg = (yp % 10 * 2 + 2 + (mj - 2) % 12) % 10; mp = next(n for n in range(60) if n % 10 == mg and n % 12 == mj)
+    dd = loc.date() + datetime.timedelta(days=1 if clock and loc.hour == 23 else 0); dp = sj_day(dd if clock else day); hp = None
+    if clock: hj = (loc.hour + 1) // 2 % 12; hg = (dp % 10 * 2 + hj) % 10; hp = next(n for n in range(60) if n % 10 == hg and n % 12 == hj)
+    near = min(abs((utc - terms[i][0]).total_seconds()), abs((terms[i + 1][0] - utc).total_seconds()))
+    return {"p": [yp, mp, dp, hp], "utc": utc, "loc": loc, "dst": dst, "prev": terms[i][0], "next": terms[i + 1][0], "near": near, "year": y}
+def sj_ten(me, other):
+    """일간 me가 보는 천간 other의 십신 차례(SJTEN)."""
+    return (SJGE[other] - SJGE[me]) % 5 * 2 + (me % 2 != other % 2)
+SJME = [  # 일간(태어난 날의 천간)의 풀이: (빗댄 것, 글)
+    ("큰 나무", "곧게 위로 자라는 성질이라 목표를 정하면 밀고 나가고, 앞에 서는 일을 마다하지 않습니다. 굽히는 것을 싫어해 고집스럽게 보일 때가 있습니다."),
+    ("꽃과 덩굴", "부드럽지만 끈질깁니다. 상황에 맞춰 길을 찾고 사람과 잘 어울립니다. 마음속 걱정을 겉으로 말하지 않고 쌓아 두기 쉽습니다."),
+    ("한낮의 해", "밝고 솔직해서 어디서나 눈에 띕니다. 시작하는 힘이 좋고 베풀기를 좋아합니다. 빨리 달아오른 만큼 빨리 식는 것이 숙제입니다."),
+    ("촛불과 등불", "따뜻하고 섬세해서 가까운 사람을 잘 챙깁니다. 한 가지를 깊이 파는 집중력이 있습니다. 예민해서 작은 말에도 마음이 흔들릴 수 있습니다."),
+    ("넓은 산", "듬직하고 믿음을 줍니다. 쉽게 움직이지 않는 대신 한번 맡으면 오래 갑니다. 바꾸는 데 시간이 걸려 때를 놓칠 때가 있습니다."),
+    ("논밭의 흙", "품어 기르는 성질이라 사람을 돌보고 실속을 챙깁니다. 꼼꼼하고 현실적입니다. 남의 사정까지 떠안아 지치기 쉽습니다."),
+    ("단단한 쇠", "맺고 끊음이 분명하고 의리가 있습니다. 결단이 빨라 어려운 일에 강합니다. 말이 날카롭게 들릴 수 있어 부드러움을 더하면 좋습니다."),
+    ("다듬은 보석", "감각이 섬세하고 완성도를 따집니다. 자기 기준이 뚜렷하고 깔끔합니다. 자존심이 상하는 일을 오래 담아 두는 편입니다."),
+    ("큰 강과 바다", "생각의 폭이 넓고 흐름을 잘 읽습니다. 새로운 곳에도 금방 적응합니다. 벌인 일이 많아지면 마무리가 약해질 수 있습니다."),
+    ("이슬과 빗물", "조용히 스며드는 성질이라 눈치가 빠르고 아이디어가 많습니다. 남의 마음을 잘 헤아립니다. 생각이 많아 결정이 늦어질 때가 있습니다.")]
+SJSEAT = ["조용하지만 속생각이 깊고 비밀을 잘 지킵니다", "느려도 끝까지 해내고 아껴 모으는 힘이 있습니다", "먼저 움직이고 도전하는 기운이 있습니다", "다정하고 감각이 좋아 사람을 편하게 합니다", "포부가 크고 변화를 두려워하지 않습니다", "겉은 차분해도 속은 뜨겁고 판단이 빠릅니다", "열정이 많고 감정이 얼굴에 드러납니다", "온순해 보여도 자기 뜻은 굽히지 않습니다", "재주가 많고 손과 머리가 빠릅니다", "정확하고 깔끔하며 마무리를 잘합니다", "의리가 있고 맡은 것을 지키려 합니다", "너그럽고 상상력이 풍부합니다"]  # 일지(태어난 날의 지지)
+SJLOT = ["새로 시작하고 자라려는 힘이 큽니다. 일을 벌이기보다 가지를 쳐 내는 연습이 필요합니다", "표현하고 드러내는 힘이 큽니다. 쉬는 시간을 일부러 만들면 좋습니다", "버티고 받아 주는 힘이 큽니다. 생각만 하다 멈추지 않도록 작게라도 움직이면 좋습니다", "정리하고 결단하는 힘이 큽니다. 자신과 남에게 조금 너그러워지면 좋습니다", "생각하고 스며드는 힘이 큽니다. 생각을 글이나 말로 꺼내 놓으면 좋습니다"]
+SJLACK = ["시작하는 힘을 일부러 챙기면 좋습니다. 새로 배우기, 아침 산책이 잘 맞습니다", "표현이 모자라기 쉽습니다. 마음을 말로 자주 드러내면 좋습니다", "기댈 자리가 약하게 느껴질 수 있습니다. 규칙적인 생활이 바탕이 됩니다", "맺고 끊기가 어려울 수 있습니다. 기한과 기준을 미리 정해 두면 좋습니다", "쉬고 돌아보는 힘이 모자라기 쉽습니다. 잠과 혼자 있는 시간을 챙기면 좋습니다"]
+SJGROUP = [  # 십신 다섯 묶음: (이름, 뜻, 많을 때, 없을 때, 어울리는 일)
+    ("비겁(비견·겁재)", "나와 같은 기운으로 자존심, 동료, 경쟁을 뜻합니다", "스스로 서려는 마음이 강하고 남의 간섭을 싫어합니다", "혼자 밀어붙이기보다 함께할 사람이 있을 때 힘이 납니다", "혼자 책임지는 일, 창업, 운동, 전문 기술"),
+    ("식상(식신·상관)", "내가 내보내는 기운으로 말, 재주, 표현을 뜻합니다", "재주와 말솜씨가 있고 틀에 매이는 것을 답답해합니다", "생각한 것을 밖으로 꺼내는 연습이 도움이 됩니다", "글, 디자인, 요리, 강의, 콘텐츠, 기획"),
+    ("재성(편재·정재)", "내가 다루는 기운으로 돈, 현실 감각, 결과를 뜻합니다", "현실 감각이 좋고 기회를 돈으로 잇는 눈이 있습니다", "돈 자체보다 실력과 이름을 먼저 쌓는 쪽이 편합니다", "영업, 장사, 재무, 유통, 관리"),
+    ("관성(편관·정관)", "나를 다스리는 기운으로 직장, 책임, 규칙을 뜻합니다", "책임감이 강하고 조직에서 인정받지만 부담도 크게 느낍니다", "규칙이 빡빡한 곳보다 자율이 있는 곳이 편합니다", "공직, 큰 조직, 법과 규정을 다루는 일, 관리직"),
+    ("인성(편인·정인)", "나를 돕는 기운으로 공부, 문서, 돌봄을 뜻합니다", "배우고 받아들이는 힘이 좋고 생각이 깊습니다", "책으로 배우기보다 몸으로 부딪쳐 배우는 쪽이 빠릅니다", "연구, 교육, 자격증을 쓰는 일, 상담, 돌봄")]
+SJLUCK = [  # 그 해, 그 달, 그 날의 천간이 나에게 어떤 십신인가
+    "나와 같은 기운이 들어옵니다. 스스로 정하고 움직이기 좋고, 동료와 함께할 일이 생깁니다. 돈은 나눠 쓰게 되기 쉬우니 셈을 분명히 해 두세요.",
+    "경쟁하는 기운이 들어옵니다. 승부욕이 오르지만 돈이 새거나 사람과 부딪히기 쉽습니다. 보증이나 급한 투자는 한 번 더 생각하세요.",
+    "편안하게 내 것을 내보이는 기운입니다. 꾸준히 만든 것이 알려지고 먹고 즐길 일이 늘어납니다. 느긋해져 미루는 것만 조심하세요.",
+    "톡톡 튀는 표현의 기운입니다. 새 아이디어와 변화에 좋습니다. 말이 앞서 윗사람이나 규칙과 부딪힐 수 있으니 한 박자 쉬고 말하세요.",
+    "움직이는 돈의 기운입니다. 새 기회와 만남이 많고 바깥 활동이 늘어납니다. 들어오는 만큼 나가기 쉬우니 크게 벌이는 것은 조심하세요.",
+    "차곡차곡 쌓이는 돈의 기운입니다. 성실하게 한 일이 결과로 돌아오고 생활이 안정됩니다. 작은 것에 매여 큰 것을 놓치지 않게 살피세요.",
+    "밀어붙이는 압박의 기운입니다. 맡는 일이 무거워지지만 해내면 자리가 올라갑니다. 무리하지 말고 쉬는 날을 먼저 정해 두세요.",
+    "반듯한 책임의 기운입니다. 직장, 시험, 계약처럼 공식적인 일에 좋고 인정받기 쉽습니다. 원칙에 너무 매이지 않으면 더 좋습니다.",
+    "깊이 파고드는 공부의 기운입니다. 특별한 기술이나 자격을 익히기 좋습니다. 생각이 많아져 외롭게 느낄 수 있으니 사람을 만나세요.",
+    "도움을 받는 기운입니다. 배우기, 문서, 집과 관련된 일에 좋고 도와주는 어른이 나타납니다. 받기만 하면 게을러지니 직접 움직이세요."]
+SJBODY = ["간과 눈, 근육이 뭉치는 것", "심장과 혈압, 잠", "위와 소화", "폐와 피부, 목", "신장과 방광, 몸이 찬 것"]  # 명리학에서 다섯 기운에 견주는 몸의 자리
+SJWORD = r"사주|팔자|만세력|명리|운세|신수|대운|세운|일주(?!일)"
+SJMEAN = r"뜻|의미|이란|란\s*\?|뭐야|뭐예요|뭐지|뭐니|무엇|뭔가|뭔지|원리|차이|유래|역사|종류|설명|믿|맞아\?|맞나|정확|누가|책|배우|공부\s*(?:하|방법)|어떻게\s*(?:보|계산|풀|세우)"
+SJTOPIC = {"돈": r"재물|금전|재복|돈(?=\s|은|을|이|복|운|\?|$)|부자|투자|사업|장사|창업", "일": r"직업|직장|취업|이직|승진|적성|진로|커리어|(?<![가-힣])일(?:복|운)", "연애": r"연애|결혼|배우자|애정|이성|남편\s*복|아내\s*복|남자\s*복|여자\s*복|인연|사랑", "건강": r"건강|(?<![가-힣])몸|아픈", "성격": r"성격|성향|기질|장점|단점", "공부": r"학업|시험|합격|공부|자격증", "대운": r"대운|십\s*년|10년|앞으로", "내년": r"내년", "올해": r"올해|금년|신년|신수|이번\s*해|세운|\d{4}년\s*운", "이번 달": r"이번\s*달|이달", "내일": r"내일", "오늘": r"오늘", "인복": r"인복|대인|인간관계|친구", "오행": r"오행|다섯\s*기운|용신|(?:부족|모자란|모자라|없는|많은)\S*\s*(?:기운|것)"}
+SJASK = "태어난 때를 알려 주시면 사주를 셈해 드려요. 이렇게 적어 주세요.\n예: 1990년 5월 15일 오후 2시 30분 양력 여자\n· 음력이면 '음력'이라고 적어 주세요(윤달이면 '윤5월').\n· 태어난 시각을 모르면 '시간 모름'이라고 적어 주세요.\n· 성별은 10년마다 바뀌는 대운을 셈할 때 씁니다."
+def sj_name(i): return SJGAN[i % 10] + SJJI[i % 12]
+def sj_both(i): return f"{sj_name(i)}({SJGANH[i % 10]}{SJJIH[i % 12]})"
+def sj_parse(q):
+    """글에서 태어난 날과 시각, 성별을 읽는다. 찾은 것만 담는다: day, clock, sex, note(이렇게 알아들었다는 말들). 없는 날짜면 ValueError."""
+    s, r, note = str(q), {}, []; now = datetime.date.today()
+    m = re.search(r"(?<!\d)(\d{4}|\d{2}(?=\s*년|[.\-/]\d{1,2}[.\-/]\d))\s*(?:년생?|[.\-/])?\s*(윤)?\s*(?:달\s*)?(\d{1,2})\s*(?:월|[.\-/])\s*(\d{1,2})(?!\d)\s*일?", s); y = None
+    if m: y, mo, d = int(m[1]), int(m[3]), int(m[4])
+    else:
+        m = re.search(r"(?<!\d)(\d{4}|\d{2})(\d{2})(\d{2})(?!\d|\s*(?:원|개|명))", s)
+        if m and 1 <= int(m[2]) <= 12 and 1 <= int(m[3]) <= 31: y, mo, d = int(m[1]), int(m[2]), int(m[3])
+        else: m = None
+    if m:
+        if y < 100: y += 2000 if y <= now.year % 100 else 1900
+        if not 1900 <= y <= 2050: raise ValueError("1900년부터 2050년 사이에 태어난 날만 셈할 수 있어요.")
+        if re.search(r"음력|(?<![가-힣])음(?=\s*\d)|윤\s*달|윤\s*\d{1,2}\s*월", s): r["day"] = sj_solar(y, mo, d, bool(re.search(r"윤\s*달|윤\s*\d{1,2}\s*월", s))); r["lunar"] = True
+        else:
+            try: r["day"] = datetime.date(y, mo, d)
+            except ValueError: raise ValueError(f"{y}년 {mo}월 {d}일은 없는 날짜예요. 다시 확인해 주세요.")
+            if "양력" not in s: note.append("양력으로 보았어요. 음력이면 '음력'을 붙여 다시 적어 주세요")
+        s = s[:m.start()] + " " + s[m.end():]
+    t = re.search(r"(새벽|아침|오전|낮|점심|오후|저녁|밤|am|pm)?\s*(?<!\d)(\d{1,2})\s*(?:시(?!간)|:)\s*(?:(\d{1,2})\s*분?|(반))?\s*(am|pm)?", s, re.I); w = re.search(r"(?<![가-힣])([자축인묘진사오미신유술해])시(?![가-힣])|(?<![가-힣])([자축인묘진사오미신유술해])시(?=생|에|예|이|야)", s)
+    if t and int(t[2]) <= 24 and int(t[3] or 0) < 60:
+        h, mi, a = int(t[2]) % 24, 30 if t[4] else int(t[3] or 0), (t[1] or t[5] or "").lower()
+        if 1 <= h <= 12:
+            if a in ("새벽", "오전", "am"): h %= 12
+            elif a in ("오후", "저녁", "pm"): h = h % 12 + 12
+            elif a in ("낮", "점심"): h += 12 if h < 6 else 0
+            elif a == "밤": h = 0 if h == 12 else h + 12 if h > 5 else h
+            elif not a: note.append(f"{h}시는 {'낮 12시' if h == 12 else f'오전 {h}시'}로 보았어요. 아니면 오전·오후를 붙여 다시 적어 주세요")
+            if a == "밤" and h == 0: note.append("밤 12시는 적어 주신 날짜가 막 시작된 때(0시)로 보았어요")
+        r["clock"] = (h, mi)
+    elif w: r["clock"] = (SJJI.index(w[1] or w[2]) * 2, 30)
+    elif re.search(r"자정", s): r["clock"] = (0, 0); note.append("자정은 적어 주신 날짜가 막 시작된 때(0시)로 보았어요")
+    elif re.search(r"정오", s): r["clock"] = (12, 0)
+    g = re.search(r"(여자(?!\s*(?:친구|복))|여성|여아|딸|(?<![가-힣])여(?![가-힣]))|(남자(?!\s*(?:친구|복))|남성|남아|아들|(?<![가-힣])남(?![가-힣]))", s)
+    if g: r["sex"] = "여" if g[1] else "남"
+    r["note"] = note; return r
+def sj_tag(b): return f"[사주] {b['day'].isoformat()} {'%02d:%02d' % b['clock'] if b.get('clock') else '시각모름'} {b.get('sex') or '성별모름'}\n"
+def sj_untag(text):
+    """앞의 답에 적어 둔 [사주] 줄에서 태어난 때를 되읽는다."""
+    m = re.search(r"(?m)^\[사주\] (\d{4})-(\d\d)-(\d\d) (?:(\d\d):(\d\d)|시각모름) (남|여|성별모름)", str(text))
+    return {"day": datetime.date(int(m[1]), int(m[2]), int(m[3])), "clock": (int(m[4]), int(m[5])) if m[4] else None, "sex": m[6] if len(m[6]) == 1 else None, "note": []} if m else None
+def sj_look(b):
+    """네 기둥에서 풀이에 쓸 것들을 센다."""
+    r = sj_pillars(b["day"], b.get("clock")); ps = [p for p in r["p"] if p is not None]; me = r["p"][2] % 10
+    el, ten = [0] * 5, [0] * 10
+    for p in ps: el[SJGE[p % 10]] += 1; el[SJJE[p % 12]] += 1
+    for j, p in enumerate(r["p"]):
+        if p is None: continue
+        if j != 2: ten[sj_ten(me, p % 10)] += 1
+        ten[sj_ten(me, SJMAIN[p % 12])] += 1
+    grp = [ten[i * 2] + ten[i * 2 + 1] for i in range(5)]; mine = SJGE[me]; aid = lambda e: e in (mine, (mine + 4) % 5)
+    ws = [(SJGE[p % 10], 1) for j, p in enumerate(r["p"]) if p is not None and j != 2] + [(SJJE[p % 12], (1, 3, 1.5, 1)[j]) for j, p in enumerate(r["p"]) if p is not None]
+    power = sum(w for e, w in ws if aid(e)) / sum(w for _, w in ws); level = "강한 편" if power >= .55 else "약한 편" if power <= .38 else "고른 편"
+    good = {"강한 편": [(mine + 1) % 5, (mine + 2) % 5, (mine + 3) % 5], "약한 편": [(mine + 4) % 5, mine]}.get(level); help_ = min(good, key=lambda e: el[e]) if good else min(range(5), key=lambda e: el[e])
+    js = [(n, p % 12) for n, p in zip("년월일시", r["p"]) if p is not None]; ties = []
+    for a in range(len(js)):
+        for c in range(a + 1, len(js)):
+            (n1, x), (n2, y) = js[a], js[c]
+            if (x - y) % 12 == 6: ties.append(f"{SJJI[x]}{SJJI[y]}충({n1}·{n2}): 부딪혀 움직임과 변화가 생기는 자리입니다")
+            elif (x + y) % 12 == 1: ties.append(f"{SJJI[x]}{SJJI[y]}합({n1}·{n2}): 서로 끌어당겨 묶이는 자리입니다")
+    for k in range(4):
+        if len({x for _, x in js if x % 4 == k}) == 3: ties.append(f"{'신자진 물' if k == 0 else '사유축 쇠' if k == 1 else '인오술 불' if k == 2 else '해묘미 나무'}의 삼합: 한 기운으로 크게 모입니다")
+    have, star = {x for _, x in js}, []; keys = {r["p"][0] % 12 % 4, r["p"][2] % 12 % 4}
+    for name, tab, say_ in (("도화살", (9, 6, 3, 0), "사람의 눈길을 끄는 매력"), ("역마살", (2, 11, 8, 5), "움직이고 옮겨 다니는 기운"), ("화개살", (4, 1, 10, 7), "예술, 종교, 혼자 몰두하는 기운")):
+        if any(tab[k] in have for k in keys): star.append(f"{name}({say_})")
+    if have & set({0: (1, 7), 4: (1, 7), 6: (1, 7), 1: (0, 8), 5: (0, 8), 2: (11, 9), 3: (11, 9), 7: (2, 6), 8: (3, 5), 9: (3, 5)}[me]): star.append("천을귀인(어려울 때 도와주는 사람)")
+    return {**r, "me": me, "el": el, "grp": grp, "level": level, "help": help_, "ties": ties, "star": star}
+def sj_decades(b, r):
+    """대운: (시작하는 만 나이, 60갑자 차례) 여덟 개. 해의 천간이 양인 남자와 음인 여자는 앞으로, 그 밖은 거꾸로 간다. 태어난 때에서 절기까지의 날수를 셋으로 나눈 것이 시작 나이다."""
+    step = 1 if (r["p"][0] % 2 == 0) == (b["sex"] == "남") else -1; gap = (r["next"] - r["utc"] if step > 0 else r["utc"] - r["prev"]).total_seconds() / 86400
+    a = max(1, int(gap / 3 + .5)); return [(a + 10 * i, (r["p"][1] + step * (i + 1)) % 60) for i in range(8)]
+def sj_now(): d = datetime.date.today(); return d, sj_pillars(d, (12, 0))
+def sj_when(r, topic):
+    """올해·내년·이번 달·오늘·내일의 운: 그 때의 기둥과 십신, 내 기둥과의 충과 합."""
+    d, n = sj_now()
+    if topic in ("오늘", "내일"): d += datetime.timedelta(days=topic == "내일"); p, head_ = sj_day(d), f"{topic}({d.month}월 {d.day}일)"
+    elif topic == "이번 달": p, head_ = n["p"][1], "이번 달"
+    else: y = d.year + (topic == "내년"); p, head_ = (y - 4) % 60, f"{y}년({topic})"
+    t = sj_ten(r["me"], p % 10); mine = r["p"][2] % 12; x = p % 12; more = " 태어난 날의 자리와 부딪히는 충이 있어 옮기거나 바뀌는 일이 생기기 쉬우니 서두르지 마세요." if (x - mine) % 12 == 6 else " 태어난 날의 자리와 합이 되어 사람과 가까워지기 좋습니다." if (x + mine) % 12 == 1 else ""
+    return f"{head_}은 {sj_both(p)}, 나에게 {SJTEN[t]}입니다. {SJLUCK[t]}{more}"
+def sj_topic(b, r, k):
+    g = r["grp"]; big = max(range(5), key=lambda i: g[i]); have = lambda i: "없습니다" if not g[i] else "하나 있습니다" if g[i] == 1 else f"{g[i]}개로 넉넉합니다" if g[i] > 2 else "둘 있습니다"
+    if k in ("올해", "내년", "이번 달", "오늘", "내일"): return sj_when(r, k)
+    if k == "돈": return f"돈을 뜻하는 재성이 {have(2)}. {SJGROUP[2][2] if g[2] > 1 else SJGROUP[2][3] if not g[2] else '크게 벌이기보다 꾸준히 모으는 쪽이 맞습니다'}. " + ("재주를 뜻하는 식상이 있어, 내 솜씨로 버는 길이 열려 있습니다." if g[1] else "재주를 뜻하는 식상이 없어, 혼자 벌이기보다 정해진 틀 안에서 버는 쪽이 편합니다.") + (" 비겁이 많아 나눠 쓰거나 빌려주는 돈을 조심하면 좋습니다." if g[0] > 3 else "") + " 실제 투자나 큰 돈의 결정은 사주가 아니라 사정과 자료를 보고 정하세요."
+    if k == "일": return f"가장 많은 기운은 {SJGROUP[big][0]}입니다. {SJGROUP[big][2]}. 어울리는 일로는 {SJGROUP[big][4]}을 듭니다. 직장을 뜻하는 관성은 {have(3)}. {SJGROUP[3][2] if g[3] > 1 else SJGROUP[3][3] if not g[3] else '무난하게 조직에 맞춰 갑니다'}."
+    if k == "연애":
+        if not b.get("sex"): return f"태어난 날의 지지 {SJJI[r['p'][2] % 12]}는 배우자의 자리로 봅니다. {SJSEAT[r['p'][2] % 12]}. 이런 사람에게 끌리거나 이런 모습으로 사랑합니다. 성별을 알려 주시면 더 볼 수 있어요."
+        i = 2 if b["sex"] == "남" else 3; return f"배우자의 자리인 태어난 날의 지지는 {SJJI[r['p'][2] % 12]}입니다. {SJSEAT[r['p'][2] % 12]}. 옛 풀이에서 {'남자' if i == 2 else '여자'}의 인연으로 보는 {SJGROUP[i][0].split('(')[0]}이 {have(i)}. " + ("인연이 닿을 기회는 많으니 오래 볼 사람을 고르는 눈이 중요합니다." if g[i] > 1 else "인연을 기다리기보다 만날 자리를 만드는 쪽이 좋습니다." if not g[i] else "한 사람과 깊게 이어지는 쪽입니다.") + (" 도화살이 있어 끌리는 매력이 있습니다." if any(s.startswith("도화") for s in r["star"]) else "")
+    if k == "건강": lo, hi = min(range(5), key=lambda e: r["el"][e]), max(range(5), key=lambda e: r["el"][e]); return f"명리학에서는 모자라거나 넘치는 기운을 몸에 견주어 봅니다. 가장 적은 {SJEL[lo]} 기운은 {SJBODY[lo]}에, 가장 많은 {SJEL[hi]} 기운은 {SJBODY[hi]}에 빗댑니다. 옛사람의 비유일 뿐 진단이 아니니, 아프면 병원에서 확인하세요."
+    if k == "성격": return f"{SJGAN[r['me']]}{SJEL[SJGE[r['me']]]} 일간은 {SJME[r['me']][0]}에 빗댑니다. {SJME[r['me']][1]} 태어난 날의 지지로 보면 {SJSEAT[r['p'][2] % 12]}. {SJGROUP[big][0]}이 가장 많아 {SJGROUP[big][2]}."
+    if k == "공부": return f"공부를 뜻하는 인성이 {have(4)}. {SJGROUP[4][2] if g[4] > 1 else SJGROUP[4][3] if not g[4] else '필요한 것을 골라 익히는 쪽입니다'}. 시험과 합격은 관성도 함께 보는데, 관성은 {have(3)}. 결과는 준비한 만큼이니 사주는 공부하는 방식을 고르는 데만 참고하세요."
+    if k == "오행":
+        el, lack = r["el"], [SJEL[e] for e in range(5) if not r["el"][e]]; hi = max(range(5), key=lambda e: el[e]); return f"다섯 기운은 " + ", ".join(f"{SJEL[e]} {el[e]}" for e in range(5)) + "입니다. " + (f"없는 기운은 {', '.join(lack)}입니다. " + " ".join(SJLACK[SJEL.index(x)] + "." for x in lack) if lack else "빠진 기운 없이 모두 있습니다.") + f" 가장 많은 {SJEL[hi]} 기운은 {SJLOT[hi]}. 나를 돕는 기운이 {r['level']}이고, 간단히 재면 {SJEL[r['help']]} 기운이 균형에 도움이 됩니다. 균형에 맞는 기운(용신)을 정하는 법은 유파마다 다릅니다."
+    if k == "인복": return f"동료를 뜻하는 비겁이 {have(0)}. {SJGROUP[0][2] if g[0] > 1 else SJGROUP[0][3] if not g[0] else '적당한 거리를 두고 오래 사귀는 쪽입니다'}. 도와주는 어른을 뜻하는 인성은 {have(4)}." + (" 천을귀인이 있어 어려울 때 돕는 사람이 있다고 봅니다." if any(s.startswith("천을") for s in r["star"]) else "")
+    if not b.get("sex"): return "대운은 성별에 따라 가는 방향이 달라요. 남자인지 여자인지 알려 주시면 셈해 드려요."
+    ds = sj_decades(b, r); age = (datetime.date.today() - b["day"]).days / 365.2422; cur = max((i for i, (a, _) in enumerate(ds) if a <= age), default=None); out = []
+    for i, (a, p) in enumerate(ds): out.append(f"· {a}세부터({b['day'].year + a}년쯤) {sj_name(p)} {SJTEN[sj_ten(r['me'], p % 10)]}" + (" ← 지금" if i == cur else ""))
+    return "10년마다 바뀌는 큰 흐름입니다(만 나이).\n" + "\n".join(out) + (f"\n지금 대운은 {SJTEN[sj_ten(r['me'], ds[cur][1] % 10)]}입니다. {SJLUCK[sj_ten(r['me'], ds[cur][1] % 10)]}" if cur is not None else "")
+def sj_notes(b, r):
+    out = list(b.get("note") or [])
+    if r["dst"]: out.append("서머타임을 쓰던 때라 한 시간을 빼고 셈했어요")
+    if b.get("clock"):
+        m = r["loc"].hour * 60 + r["loc"].minute; e = (m - 60) % 120; e = min(e, 120 - e)
+        if r["loc"].hour in (23, 0): out.append("밤 11시 반부터는 다음 날로 셈했어요. 자정부터 다음 날로 보는 유파에서는 날 기둥이 달라질 수 있어요")
+        elif e <= 10: out.append("시가 바뀌는 때와 10분 안쪽이라 태어난 곳과 시각에 따라 시 기둥이 달라질 수 있어요")
+        if r["near"] < 1800: out.append("절기가 바뀌는 때와 30분 안쪽이라 해나 달 기둥이 달라질 수 있어요")
+    else:
+        out.append("태어난 시각이 없어 여섯 글자로만 보았어요")
+        if r["near"] < 86400: out.append("절기가 바뀐 날 앞뒤라 태어난 시각에 따라 해나 달 기둥이 달라질 수 있어요")
+    return out
+def sj_answer(b, topics=()):
+    """사주 풀이 글. 첫 줄의 [사주] 줄은 다음 물음에서 태어난 때를 되읽는 데 쓴다."""
+    r = sj_look(b); lu = sj_lunar(b["day"]); names = ["년", "월", "일", "시"]; tag = sj_tag(b)
+    if topics: return tag + "\n\n".join(sj_topic(b, r, k) for k in topics[:3]) + "\n\n재미와 참고로만 봐 주세요.\n"
+    el = r["el"]; hi = max(range(5), key=lambda e: el[e]); lack = [e for e in range(5) if not el[e]]; me = r["me"]; big = max(range(5), key=lambda i: r["grp"][i])
+    out = [tag + f"양력 {b['day'].year}년 {b['day'].month}월 {b['day'].day}일" + (f", 음력 {lu[0]}년 {'윤' if lu[3] else ''}{lu[1]}월 {lu[2]}일" if lu else "") + f", {SJANI[r['p'][0] % 12]}띠",
+           "여덟 글자\n" + "\n".join(f"· {n}: {sj_both(p) if p is not None else '모름'}" for n, p in zip(names, r["p"])),
+           "다섯 기운: " + ", ".join(f"{SJEL[e]} {el[e]}" for e in range(5)) + f"\n{SJEL[hi]} 기운이 가장 많아 {SJLOT[hi]}." + "".join(f" {SJEL[e]} 기운이 없어 {SJLACK[e]}." for e in lack[:2]),
+           "나를 나타내는 글자\n" + sj_topic(b, r, "성격"),
+           f"힘의 세기: 나를 돕는 기운이 {r['level']}입니다. 간단히 재면 {SJEL[r['help']]} 기운이 균형에 도움이 됩니다."]
+    if r["ties"] or r["star"]: out.append("눈에 띄는 것\n" + "\n".join("· " + x for x in r["ties"][:3] + ([", ".join(r["star"])] if r["star"] else [])))
+    if b.get("sex"): out.append("대운: " + sj_topic(b, r, "대운"))
+    out.append(sj_when(r, "올해")); ns = sj_notes(b, r) + ([] if b.get("sex") else ["성별을 알려 주시면 대운도 셈해 드려요"])
+    if ns: out.append("알아 두세요\n" + "\n".join(f"· {x}." for x in ns))
+    out.append("재물, 직업, 연애, 건강, 내년 운처럼 궁금한 것을 이어서 물어보세요. 유파마다 풀이가 다르니 재미와 참고로만 봐 주세요."); return "\n\n".join(out) + "\n"
+def sj_only(low):
+    """갈래의 말만 달랑 적은 물음인가("재물은?", "대운 알려줘"). "오늘 저녁 뭐 먹지"는 아니다."""
+    return not re.sub(r"[\W\d_]|(?:도|은|는|이|가|을|를|좀|요|알려|말해|봐|줘|주세요|그럼|그러면)", "", re.sub("|".join(SJTOPIC.values()), "", low))
+def sj_ask(q, messages):
+    """사주를 봐 달라는 말이면 답할 글을, 아니면 None을. 앞의 답에 [사주] 줄이 있으면 그 사람의 사주로 이어서 답한다."""
+    s = str(q or "").strip(); low = s.lower()
+    if not s or len(s) > 300: return None
+    past = [str(m.get("content") or "") for m in messages if m.get("role") == "assistant"]; last = past[-1] if past else ""; old = next((x for x in map(sj_untag, reversed(past)) if x), None)
+    word, mean, wait = bool(re.search(SJWORD, low)), bool(re.search(SJMEAN, low)), last.strip().startswith(SJASK[:20]); on = bool(sj_untag(last))
+    if not (word or wait or on or "궁합" in low): return None
+    if re.search(WRITES, low): return None
+    topics = [k for k, p in SJTOPIC.items() if re.search(p, low)]
+    if "대운" in topics and len(topics) > 1 and "대운" not in low: topics.remove("대운")
+    if "궁합" in low and (word or on or re.search(r"우리|나랑|남친|여친|남자\s*친구|여자\s*친구|커플|띠|\d{4}", low)) and not mean: return "두 사람의 궁합은 아직 셈하지 못해요. 지어내지 않으려고 그대로 말씀드려요. 한 사람씩 사주를 보는 것은 할 수 있어요.\n"
+    try: b = sj_parse(s)
+    except ValueError as e: return f"{e}\n" if word or wait or on else None
+    if b.get("day") and (word or wait or on and len(s) < 60): return sj_answer(b, [k for k in topics if k not in ("일",) or "직" in low])
+    if old and on and len(s) <= 40 and (b.get("clock") or b.get("sex")) and not topics and not mean: return sj_answer({**old, "clock": b.get("clock") or old["clock"], "sex": b.get("sex") or old["sex"], "note": b["note"]})
+    if mean and not (re.search(r"(?<![가-힣])(?:내|제|나의|저의)(?![가-힣])", low) or on and re.search(r"부족|모자|없는|많은", low)): return None
+    if old and topics and (word or on and len(s) <= 40 and (re.search(r"(?<![가-힣])운(?![가-힣])|(?:물|정|업|강|혼|애|공|돈|일|험|직|해|년|달|늘)\s*운|복(?![가-힣])|어때|어떨|언제|괜찮|될까|할까|있을까|벌까|맞을까|좋을까", low) or sj_only(low) or "오행" in topics and re.search(r"부족|모자|없는|많은", low))): return sj_answer({**old, "sex": b.get("sex") or old["sex"]}, topics)
+    if re.search(r"사주|팔자|운세|만세력|신수", low) and re.search(r"봐|풀|알려|뽑|계산|궁금|어때|보고\s*싶|볼\s*수|볼래|보자|좀|^\W*(?:내|제|나의)?\s*(?:오늘|올해|내일|이번\s*달|신년)?\s*(?:의\s*)?(?:사주|운세|사주\s*팔자)\W*$", low): return sj_answer(old) if old else SJASK + "\n"
+    return None
+def sj_term_q(q):
+    """"사주에서 식신이 뭐야"는 식신으로 찾는다(그대로 두면 사주 문서가 먼저 걸린다)."""
+    s = re.sub(r"(?:사주|명리학?)\s*(?:에서|의|용어)\s*(?=[가-힣]{2})", "", q); return q if s == q else re.sub(r"인성(?=이|은|의|\s|$)", "인수", s)
+def sj_say(q, c):
+    """사주 용어의 뜻을 짧게 묻는 말이면 용어 자료(saju.db)의 글을 그대로 준다. 두뇌에 맡기면 다른 자료를 섞는다. 다른 자료 파일에도 있는 말(물리의 관성)이거나 자료가 없으면 ''."""
+    s = str(q or "").strip()
+    if len(s) > 40 or "\n" in s or not re.search(SJMEAN + r"|알려|뜻", s.lower()) or re.search(WRITES, s): return ""
+    k = sj_term_q(s); fs = more_files(c); got = ""
+    for f, name, lang in fs:
+        if lang == "en": continue
+        hit = more_find(f, name, lang, k, [], 1, 700)
+        if not hit: continue
+        if name != "사주 용어":
+            if k == s: return ""
+        else: got = hit[0]
+    m = re.match(r"\[([^\]]+)\] ", got); return f"[자료 찾기] {m[1]}\n" + re.sub(r"(?m)^([^|\n]+) \| ", r"· \1: ", got[m.end():]).strip() + "\n" if m else ""
+def sj_fact(messages):
+    """앞에서 셈한 사주를 두뇌에게 알려 줄 한 줄(없으면 '')."""
+    old = next((x for x in (sj_untag(m.get("content")) for m in reversed(messages) if m.get("role") == "assistant") if x), None)
+    if not old: return ""
+    r = sj_look(old); return f"사용자의 사주(svr가 셈한 값. 물음과 상관있을 때만 쓴다): " + f"태어난 날 {old['day'].isoformat()}, " + " ".join(sj_name(p) + n for n, p in zip(("년", "월", "일", "시"), r["p"]) if p is not None) + f", 일간 {SJGAN[r['me']]}{SJEL[SJGE[r['me']]]}, 오행 " + " ".join(f"{SJEL[e]}{r['el'][e]}" for e in range(5)) + "."
 def talk(messages, out=False, who=None, chat=None, adult=False):
     """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다. out은 바깥 문으로 온 물음: 자료 폴더는 찾지 않는다. who는 그 물음의 계정, chat은 그 대화 번호(메모와 지난 대화 찾기에 쓴다. 이 PC의 대화는 local). adult는 성인 소설을 부탁한 물음(바깥 문이 adult_ask로 가려 넘긴다)."""
     c = {**load(CONF, {}), "_out": bool(out), "_who": who if out else "local", "_chat": chat}; q = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "")
     if adult: yield from adult_talk(messages, c, chat_story(who, chat) if out else ""); return
     me = asks_self(q, sum(m.get("role") == "user" for m in messages) < 2)
     if me and len(str(q)) <= knob("self_chars", c): yield self_say(me, c, out, q); return  # 자기 자신과 실시간 정보를 묻는 짧은 말은 두뇌에 넘기지 않고(두뇌를 켜지도 않고) 적어 둔 사실로 답한다
+    sj = sj_ask(q, messages) or sj_say(q, c)
+    if sj: yield sj; return  # 사주는 두뇌에 넘기지 않고 svr가 직접 셈해 답한다(37판)
     model, n, turns, got, found = brain(chat=True), 0, 0, {}, False; cap = knob("tool_rounds", c); c["_model"] = model
     said = slang(q) if len(str(q)) <= 300 else []; kind = memo_kind(q) if kept_file(c["_who"]) else ""; names = {"save": ["save_note"], "drop": ["forget_note"]}.get(kind) or ([] if kind == "ask" else offer(unslang(q, said), c["_who"]))
     if me: names = [x for x in names if x != "search_docs"]  # 자기 자신을 길게 물은 말: 자료에서 찾을 일이 아니다. 사실은 머리말로 알려 준다
@@ -2029,10 +2301,11 @@ def talk(messages, out=False, who=None, chat=None, adult=False):
     if "도구" in str(q) and not hello(q): rule += f" 네가 쓰는 도구를 묻는 것이면 {kit}라고 답한다."
     if hello(q): rule += " 네 이름은 '" + (((door_conf() or {}).get("name") or "SVR") if out else "SVR") + "'이고, 인터넷 없이 이 컴퓨터에서 도는 AI 도우미다. 대화, 계산, 날짜 셈, 자료에서 찾기, 요약, 번역, 간단한 코딩, 기억해 달라는 것 적어 두기" + (", 지난 대화에서 찾기" if account(c["_who"]) else "") + f"를 도울 수 있다. 네가 쓰는 도구는 {kit}다. 한자는 쓰지 않는다. 너 자신에 대해 여기 적히지 않은 것은 지어내지 않는다."
     if me: rule += " 너 자신이나 실시간 정보를 묻는 말에는 다음 사실만 말하고, 여기에 없는 것은 모른다고 한다: " + " ".join(self_say(me, c, out).split())
+    if re.search(SJWORD + r"|오행|십신|일간|용신|신강|신약|비겁|식상|재성|관성|인성", str(q)): rule += " " + sj_fact(messages)  # 앞에서 본 사주에 대해 더 물으면 셈한 값을 알려 준다
     ms = [{"role": "system", "content": rule + pref_rule(pref)}] + past  # 계정이 적어 둔 기본 규칙은 맨 끝에 붙인다(35판)
     while True:
         calls, text = {}, ""
-        if fact and not turns: calls[0] = {"id": "", "name": "search_docs", "args": json.dumps({"query": lead_q(q, messages)}, ensure_ascii=False)}  # 사실을 묻는 말: 두뇌는 찾지 않고 지어낼 때가 있어, 처음 한 번은 svr가 물음 그대로 자료를 찾아 준다
+        if fact and not turns: calls[0] = {"id": "", "name": "search_docs", "args": json.dumps({"query": sj_term_q(lead_q(q, messages))}, ensure_ascii=False)}  # 사실을 묻는 말: 두뇌는 찾지 않고 지어낼 때가 있어, 처음 한 번은 svr가 물음 그대로 자료를 찾아 준다
         else:
             body = {"model": model, "stream": True, "reasoning_effort": "none", "max_tokens": 800, "temperature": .1, "top_k": 50, "repeat_penalty": 1.1, "messages": ms}
             if not names: body.update(temperature=.4); del body["top_k"], body["repeat_penalty"]  # 도구 없이 글만 쓰는 일은 도구를 붙이기 전(10판)과 같은 값으로 묻는다
@@ -2440,7 +2713,24 @@ function salute(){const h=new Date().getHours(),n=me&&me.name?', '+me.name+'님'
 function down(){const l=$('log');l.scrollTop=l.scrollHeight}
 function fit(){$('chat').classList.toggle('new',!$('log').querySelector('.m'));const g=$('go');g.classList.toggle('stop',busy);g.setAttribute('aria-label',busy?'중단':'보내기');g.disabled=!busy&&!$('q').value.trim()}
 function wipe(){for(const m of[...$('log').querySelectorAll('.m')])m.remove();fit()}
-function rich(e,t,live){e.textContent='';const p=t.split(/\*\*(?=\S)([^*\n]*?\S)\*\*/);if(live){const z=p[p.length-1],i=z.lastIndexOf('**'),b=i<0?'':z.slice(i+2).replace(/\*$/,'');if(b&&/^\S/.test(b)&&!b.includes('\n')){p[p.length-1]=z.slice(0,i);p.push(b)}else p[p.length-1]=z.replace(/\*{1,2}$/,'')}for(let i=0;i<p.length;i++){if(!p[i])continue;if(i%2){const b=document.createElement('b');b.textContent=p[i];e.append(b)}else e.append(p[i])}}
+// 답 속의 수식(LaTeX)을 읽기 쉬운 글자로 바꾼다(38판). 저장된 글은 그대로 두고 보일 때만 바꾼다. 코드와 가격($5)은 건드리지 않는다
+const zip=(a,b)=>{const y=[...b];return Object.fromEntries([...a].map((c,i)=>[c,y[i]]))},SUPS=zip('0123456789+-=()abcdefghijklmnoprstuvwxyzT','⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻᵀ'),SUBS=zip('0123456789+-=()aehijklmnoprstuvx','₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ');
+const TEX=Object.fromEntries('times× cdot· div÷ pm± mp∓ le≤ leq≤ ge≥ geq≥ ne≠ neq≠ approx≈ equiv≡ sim~ propto∝ infty∞ sum∑ prod∏ int∫ oint∮ partial∂ nabla∇ to→ rightarrow→ leftarrow← Rightarrow⇒ Leftrightarrow⇔ therefore∴ because∵ angle∠ perp⊥ parallel∥ circ° degree° oplus⊕ hbarℏ ellℓ cdots⋯ ldots… dots… in∈ cup∪ cap∩ subset⊂ prime′ quad  qquad  alphaα betaβ gammaγ deltaδ epsilonε varepsilonε zetaζ etaη thetaθ kappaκ lambdaλ muμ nuν xiξ piπ rhoρ sigmaσ tauτ phiφ varphiφ chiχ psiψ omegaω GammaΓ DeltaΔ ThetaΘ LambdaΛ PiΠ SigmaΣ PhiΦ PsiΨ OmegaΩ'.split(' ').filter(Boolean).map(x=>{const m=x.match(/^([a-zA-Z]+)(.*)$/);return[m[1],m[2]||' ']}));
+function tex(s){const lift=(M,k)=>(m,x)=>{x=x.trim();return x&&[...x].every(c=>M[c])?[...x].map(c=>M[c]).join(''):k=='^'&&/^[°′]$/.test(x)?x:k+(/^[^\s+\-=/]*$/.test(x)?x:'('+x+')')},up=lift(SUPS,'^'),dn=lift(SUBS,'_'),
+ num=x=>/^[^\s+\-±×·*/=,]+$/.test(x)?x:'('+x+')',den=x=>/^(\d[\d.]*|[^\s\d+\-±×·*/=,(√][₀-ₜᵢᵣᵤᵥⱼ⁰¹²³⁴-ⁿ]*)$/.test(x)?x:'('+x+')',HALF={'1/2':'½','1/3':'⅓','2/3':'⅔','1/4':'¼','3/4':'¾'};
+ s=s.replace(/\\(?:left|right|displaystyle|limits|[bB]igg?[lr]?)(?![a-zA-Z])\.?/g,'').replace(/\\(?:begin|end)\{[^{}]*\}/g,'').replace(/\\\\/g,'\n').replace(/\\[,;:! ]/g,' ').replace(/\\([%$#&_{}])/g,(m,c)=>c=='{'?'\x03':c=='}'?'\x04':c=='_'?'\x05':c).replace(/([^\\])&/g,'$1').replace(/\\[dt]?frac\s*(\d)\s*(\d)/g,'\\frac{$1}{$2}').replace(/\\[dt]frac/g,'\\frac');
+ s=s.replace(/\\([a-zA-Z]+)( ?)(?=(.?))/g,(m,w,g,n)=>w in TEX?TEX[w]+(/[α-ωΑ-Ω∂∇]/.test(TEX[w])&&/[a-zA-Z0-9(]/.test(n)?'':g):m);
+ for(let i=0,o;i<20&&o!==s;i++){o=s;s=s.replace(/\\(?:text|mathrm|mathbf|mathit|mathsf|boldsymbol|bm|operatorname|boxed|textbf|textit|mbox)\s*\{([^{}]*)\}/g,'$1').replace(/\\hat\s*\{([^{}]*)\}/g,'$1\u0302').replace(/\\(?:bar|overline)\s*\{([^{}]*)\}/g,'$1\u0304').replace(/\\vec\s*\{([^{}]*)\}/g,'$1\u20d7')
+  .replace(/_([0-9a-zA-Z])/g,dn).replace(/\^([0-9a-zA-Z])/g,up).replace(/_\s*\{([^{}\\]*)\}/g,dn).replace(/\^\s*\{([^{}\\]*)\}/g,up)
+  .replace(/\\sqrt\s*(?:\[([^\]]*)\])?\s*\{([^{}\\]*)\}/g,(m,n,x)=>(n?up(m,n):'')+'√'+den(x.trim()))
+  .replace(/\\frac\s*\{([^{}\\]*)\}\s*\{([^{}\\]*)\}/g,(m,a,b,at,all)=>{a=a.trim();b=b.trim();const r=HALF[a+'/'+b];if(r)return r;const f=num(a)+'/'+den(b);return/^\s*[a-zA-Z(\\√α-ωΑ-Ω]/.test(all.slice(at+m.length))?'('+f+')':f})}
+ return s.replace(/\^([°′])/g,'$1').replace(/\\frac/g,'').replace(/\\([a-zA-Z]+)/g,'$1').replace(/[{}]/g,'').replace(/\x03/g,'{').replace(/\x04/g,'}').replace(/\x05/g,'_').replace(/[ \t]{2,}/g,' ').trim()}
+function math(t,live){if(!/[\\$]/.test(t))return t;const open=s=>{let o;do{o=s;s=s.replace(/\\[a-zA-Z]*$/,'');if(s.split('{').length>s.split('}').length)s=s.replace(/[\\_^][a-zA-Z]*(?:\{[^{}]*\})*\{[^{}]*$/,'')}while(o!==s);return s},yes=s=>/[\\^_=]/.test(s)||/^\s*[a-zA-Z]{1,2}\s*$/.test(s);
+ return t.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((s,i,all)=>{if(i%2)return s;
+  s=s.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)/g,(m,a,b,c)=>tex(a||b||c)).replace(/\$(?!\d[^$\n]*[가-힣])([^$\n]{1,300})\$(?!\d)/g,(m,a)=>yes(a)?tex(a):m);
+  if(live&&i==all.length-1)s=s.replace(/(?:\$\$|\\\[|\\\()([\s\S]*)$/,(m,a)=>tex(open(a))).replace(/\$(?!\d)([^$\n]*)$/,(m,a)=>/[\\^_=]/.test(a)?tex(open(a)):m).replace(/\\$/,'');
+  return s.split('\n').map(l=>/\\(?:[dt]?frac|sqrt|text|mathrm|mathbf|vec|hat)\s*\{|\\(?:times|cdot|approx|pm|Delta|theta|pi)(?![a-zA-Z])/.test(l)?l.match(/^\s*/)[0]+tex(l):l).join('\n')}).join('')}
+function rich(e,t,live){e.textContent='';t=math(t,live);const p=t.split(/\*\*(?=\S)([^*\n]*?\S)\*\*/);if(live){const z=p[p.length-1],i=z.lastIndexOf('**'),b=i<0?'':z.slice(i+2).replace(/\*$/,'');if(b&&/^\S/.test(b)&&!b.includes('\n')){p[p.length-1]=z.slice(0,i);p.push(b)}else p[p.length-1]=z.replace(/\*{1,2}$/,'')}for(let i=0;i<p.length;i++){if(!p[i])continue;if(i%2){const b=document.createElement('b');b.textContent=p[i];e.append(b)}else e.append(p[i])}}
 function add(c,t){const r=document.createElement('div'),e=document.createElement('em');r.className='m '+c;if(c=='a')rich(e,t);else e.textContent=t;r.append(e);$('log').append(r);fit();down();return e}
 function grow(){const q=$('q');q.style.height='auto';q.style.height=Math.min(q.scrollHeight,200)+'px';fit()}
 function side(on){$('side').classList.toggle('open',on);show('shade',on)}

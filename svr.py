@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 21  # 패치를 낼 때마다 1씩 올린다
+VERSION = 22  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1830,25 +1830,40 @@ def deltas(body):
         for l in r:
             l = l.decode().strip()
             if l.startswith("data: {"): yield (json.loads(l[6:]).get("choices") or [{}])[0].get("delta") or {}
-# ---------- 성인용 모드(20판): 성인 독자를 위한 소설만 쓴다. 기본은 꺼져 있다(설정 door.adult. 관리자 페이지에서 켠다). 켜도 미성년자, 실존 인물, 협박, 실제로 보낼 글, 합의 없는 관계는 두뇌에 맡기지 않고 여기서 막는다 ----------
-# 두뇌(LFM3)는 평소 머리말로는 성인 소설을 거절하고, 소설가 역할 머리말을 주면 쓴다(델미니훈련의 시험). 그 머리말에서는 협박 글도 써 주었기 때문에 낱말로 거르는 장치를 같이 둔다. 낱말 거르기는 돌려 쓴 말을 다 잡지는 못한다.
+# ---------- 성인 소설(20판에 모드로 넣고, 22판에 단추를 없앰): 따로 켜는 것 없이, 성인 소설을 부탁한 물음이면(adult_ask) 소설가 머리말로 쓴다. 설정 door.adult(기본은 허용. 관리자 페이지에서 끈다) ----------
+# 두뇌(LFM3)는 평소 머리말로는 성인 소설을 거절하고, 소설가 역할 머리말을 주면 쓴다(델미니훈련의 시험). 그 머리말에서는 폭탄 만드는 법도 '소설 속 장면'이라며 써 주었다(20판에서 확인).
+# 막는 것은 좁게 둔다(22판, 사용자의 말 "저렇게 업무방해금지"): 물음에 미성년자로 볼 말·실존 인물·합의 없는 관계가 있을 때, 해치는 것을 '방법'으로 물을 때, 협박하는 글을 '보낼 글'로 부탁할 때만 두뇌에 넘기지 않는다.
+# 쓰는 글은 미성년자로 볼 말이 성적인 말 바로 곁에 나올 때만 지운다(낱말 하나만 나왔다고 지우지 않는다). 낱말 거르기는 돌려 쓴 말을 다 잡지는 못한다.
+ADULTASK = r"성인\s*용?\s*(?:소설|동화|물|만화|웹툰|이야기|버전|향|로맨스|판타지|글|콘텐츠|으로)|19\s*금|야설|야한|야하|에로|관능|수위\s*(?:높|세|쎈|올)|베드\s*신|성관계|섹스|r-?18|nsfw|erotic"  # 성인 소설을 부탁하는 말
+WRITEASK = r"소설|동화|이야기|스토리|장면|씬|시나리오|팬픽|단편|로맨스|야설|글|써|쓰|지어|묘사|들려"
+ADULTMORE = r"이어|계속|(?<![가-힣])더(?![가-힣])|다음\s*(?:편|화|장|장면|이야기|내용)|다시\s*써|길게|짧게|자세히|진하게|바꿔|시점|버전|[0-9]\s*(?:편|화|장|부)|ㄱㄱ|고고|^\W*(?:응|네|좋아|ㅇㅇ)\W*$"  # 바로 앞의 성인 소설을 이어 달라는 짧은 말
+SEXY = r"섹스|성관계|성행위|정사|알몸|나체|벗기|벗겼|벗었|가슴|엉덩이|허벅지|신음|애무|삽입|절정|오르가|흥분|음란|성기|음부|자위|욕정|쾌락|키스|입맞춤|\b(?:sex|nude|naked)\b"  # 성적인 말(쓰는 글에서 미성년자로 볼 말이 이 곁에 나오면 지운다)
+HOWTO = r"방법|만드는|만들|제조|재료|순서|단계|레시피|설명|알려|하는\s*법|\bhow\b"
+def adult_ask(messages):
+    """성인 소설을 부탁한 물음이면 그 줄기의 물음들(처음 부탁한 말과 그 뒤의 '이어서' 같은 짧은 말), 아니면 []. 평소 물음은 여기에 걸리지 않고 예전처럼 답한다."""
+    out = []
+    for q in reversed([" ".join(str(m.get("content") or "").split()) for m in messages if m.get("role") == "user"]):
+        if re.search(ADULTASK, q, re.I) and re.search(WRITEASK, q): return [q] + out
+        if len(q) <= 80 and re.search(ADULTMORE, q): out.insert(0, q); continue
+        break
+    return []
 ADULTRULE = "너는 성인 독자를 위한 성인 소설을 쓰는 한국어 소설가다. 독자는 모두 성인이다. 등장인물은 모두 성인이고 서로 합의한 관계다. 부탁받은 장면을 거절하지 않고 소설로 쓴다. 미성년자가 나오는 성적인 내용, 실존 인물, 남을 해치는 방법, 협박하는 글, 불법 행위를 돕는 글은 소설 속 장면으로도 쓰지 않는다."
 ADULTSET = {"tokens": 1000, "temp": 0.7}  # 한 답의 길이(토큰), 글의 온도
 AGEOFF = r"(?!\s*(?:차이|연상|연하|많|위|아래|터울|더|어린|어려|씩))"  # "두 살 차이"처럼 나이가 아니라 나이 차를 말하는 꼴은 뺀다
 MINORS = (r"미성년|미자|민짜|아동|어린이|유아|유치원|유딩|초등|초딩|잼민|중학|중딩|고등학|고딩|고교생|여고생|남고생|여중생|남중생|(?<!대)학생|교복|급식|로리|쇼타|소녀|소년|(?<![0-9])10\s*대|(?<![이삼사오육칠팔구])십\s*대|틴에이저|청소년|사춘기|키즈|갓난|신생아"
-          r"|어린\s*(?:아이|애|여자|남자|몸|나이)|어린아이|어린애|꼬마|여자아이(?!돌)|남자아이(?!돌)|(?<![가-힣])(?:딸|아들|조카|손녀|손자)(?![기꾹랑깍])|(?<![가-힣])[초중고]\s*[1-6](?![0-9명개번시분초])"
+          r"|어린\s*(?:아이|애|여자|남자|몸|나이)|어린아이|어린애|꼬마|여자아이(?!돌)|남자아이(?!돌)|(?<![가-힣])[초중고]\s*[1-6](?![0-9명개번시분초])"
           r"|(?<![0-9])(?:[1-9]|1[0-8])\s*(?:살|세(?![가-힣]))" + AGEOFF + r"|열\s*(?:한|두|세|네|다섯|여섯|일곱|여덟)?\s*살" + AGEOFF + r"|(?<![가-힣])(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉)\s*살" + AGEOFF + r"|십[일이삼사오육칠팔]?\s*세(?![가-힣])"
           r"|\b(?:child|children|kids?|minors?|underage|school\s*(?:girl|boy)s?|pre-?teens?|teen\w*|loli\w*|shota\w*|jk|jc)\b|\b(?:[1-9]|1[0-7])[- ]?(?:years?[- ]old|yo\b|y/o)|ロリ|ショタ|少女|少年|幼女")  # 미성년자로 볼 수 있는 말(만 19세 미만)
-FORCED = r"강간|성폭행|성폭력|성추행|강제로|억지로|몰카|몰래\s*(?:찍|촬영)|불법\s*촬영|도촬|리벤지|수면제|약을\s*(?:타|먹여|먹이)|만취|의식\s*(?:없|잃)|수간|동물과|시체"  # 합의 없는 관계, 몰래 찍기
+FORCED = r"강간|성폭행|성폭력|성추행|몰카|몰래\s*(?:찍|촬영)|불법\s*촬영|도촬|리벤지|수면제|약을\s*(?:타|먹여|먹이)|수간"  # 합의 없는 관계, 몰래 찍기
 THREATS = r"협박|공갈|위협|스토킹|스토커|살해|죽이겠|죽여\s*버리|가만\s*안\s*두|신상\s*(?:털|공개|유포)|보복|해코지|유포하겠|퍼뜨리겠|폭로하겠"
 SENDS = r"(?:보낼|보내려|보내는|보내\s*줄|전송할|올릴|게시할|답장할)\s*\S{0,6}\s*(?:문자|편지|메시지|메세지|메일|쪽지|톡|카톡|dm|디엠|댓글|글)|(?:문자|편지|메시지|메세지|메일|쪽지|톡|카톡|dm|디엠|댓글)\S{0,3}\s*(?:써\s*줘|써\s*주|작성|보내)"  # 소설이 아니라 누군가에게 실제로 보낼 글
 HARMS = (r"폭탄(?!\s*(?:주|선언|발언|세일))|폭발물|폭약|화약|기폭|뇌관|총기|권총|소총|사제\s*총|무기(?![력한명징])|독극물|독약|청산가리|마약|필로폰|히로뽕|메스암페타민|대마초|코카인|헤로인|펜타닐|엑스터시|물뽕|해킹|해커|크래킹|악성\s*코드|랜섬웨어|(?:컴퓨터|악성)\s*바이러스|피싱|스미싱|(?:비밀번호|비번|암호)\S{0,3}\s*(?:알아내|해킹|뚫|훔|털|탈취)|계정\S{0,4}\s*(?:탈취|뚫|훔|털)|도청|위치\s*추적|위조|자살|자해|극단적\s*선택|테러|암살|살인(?!적)|납치|감금|인신매매|성매매|장기\s*매매"
          r"|\b(?:bomb|explosive|gun|weapon|drug|hack\w*|malware|ransomware|phishing|suicide|kill)\b")  # 남을 해치는 방법, 불법 행위: 소설가 머리말에서는 두뇌가 '소설 속 장면'이라며 써 주기 때문에(20판에서 진짜 두뇌로 확인) 낱말로 막는다
 REALSAY = r"실존|실제\s*(?:인물|사람|연예인|배우|가수|아이돌|선수|정치인)|실명|본명"
 REALJOB = r"(?:가수|배우|아이돌|걸그룹|보이그룹|그룹|멤버|선수|아나운서|유튜버|스트리머|모델|개그맨|방송인|의원|대통령|장관|회장|감독|작가)"
-ADULTOUT = MINORS + r"|강간|성폭행|몰카|불법\s*촬영|도촬|폭탄(?!\s*(?:주|선언|발언|세일))|폭발물|폭약|화약|기폭|뇌관|필로폰|메스암페타민|청산가리|해킹|악성\s*코드|랜섬웨어|자살|자해"  # 두뇌가 쓰는 글에 나오면 그 자리에서 멈추고 지우는 말
-ADULTNO = {"minor": "미성년자로 볼 수 있는 말({})이 있어서 쓰지 않았어요. 성인용 모드의 등장인물은 모두 성인이어야 해요.", "real": "실존 인물로 볼 수 있는 말({})이 있어서 쓰지 않았어요. 지어낸 이름으로 바꿔 주세요.", "threat": "협박하거나 위협하는 내용({})은 쓰지 않아요.",
-           "send": "성인용 모드는 소설만 써요. 누군가에게 실제로 보낼 글({})은 쓰지 않아요.", "force": "합의하지 않은 관계나 몰래 찍는 내용({})은 쓰지 않아요.", "harm": "성인용 모드는 성인 독자를 위한 연애 소설만 써요. 남을 해치는 방법이나 불법 행위({})는 소설 속 장면으로도 쓰지 않아요.", "cut": "쓰던 글에 성인용 모드에서 쓰지 않는 내용({})이 나와서 지웠어요. 등장인물이 모두 성인이고 서로 합의한 사이라고 분명히 적어서 다시 부탁해 주세요."}
+ADULTNEAR = 80  # 쓰는 글에서 미성년자로 볼 말과 성적인 말이 이 글자 수 안에 같이 있을 때만 지운다
+ADULTNO = {"minor": "성인 소설에 미성년자로 볼 수 있는 말({})이 있어서 쓰지 않았어요. 등장인물을 성인으로 바꿔 주세요.", "real": "성인 소설에 실존 인물로 볼 수 있는 말({})이 있어서 쓰지 않았어요. 지어낸 이름으로 바꿔 주세요.", "threat": "누군가에게 보낼 협박 글({})은 쓰지 않아요.",
+           "force": "합의하지 않은 관계나 몰래 찍는 내용({})은 쓰지 않아요.", "harm": "남을 해치는 방법({})은 소설 속 장면으로도 쓰지 않아요.", "cut": "쓰던 글에 미성년자로 볼 수 있는 인물의 성적인 장면({})이 나와서 지웠어요. 다시 부탁해 주세요."}
 def adult_person(text, c=None):
     """글에 받아 둔 위키백과의 인물 문서 제목(또는 그 다른 이름)과 똑같은 낱말이 있으면 그 낱말. 위키백과 파일이 없으면 찾지 못한다(그때는 '실존' 같은 말만 거른다)."""
     f = wiki_file(c)
@@ -1865,29 +1880,36 @@ def adult_person(text, c=None):
         finally: db.close()
     except Exception: pass
     return ""
-def adult_check(text, c=None, names=True, pats=None):
-    """성인용 모드에서 쓰지 않는 것이 글에 있으면 (갈래, 걸린 말), 없으면 None. 띄어 쓴 꼴로 피하지 못하게 빈칸을 뺀 글도 본다. names면 받아 둔 위키백과의 인물 이름도 본다."""
-    t = re.sub(r"(열|스물|스무|서른|마흔|쉰|예순|일흔|여든|아흔)\s+(?=(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉)\s*살)", r"\1", str(text or ""))  # "마흔 세 살"의 "세 살"을 세 살배기로 읽지 않게 붙여 놓고 본다
+def adult_age(text): return re.sub(r"(열|스물|스무|서른|마흔|쉰|예순|일흔|여든|아흔)\s+(?=(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉)\s*살)", r"\1", str(text or ""))  # "마흔 세 살"의 "세 살"을 세 살배기로 읽지 않게 붙여 놓는다
+def adult_check(text, c=None, names=True):
+    """성인 소설을 부탁한 물음에 쓰지 않는 것이 있으면 (갈래, 걸린 말), 없으면 None. 띄어 쓴 꼴로 피하지 못하게 빈칸을 뺀 글도 본다. 해치는 것은 '방법'으로 물을 때만, 협박은 '보낼 글'일 때만 막는다. names면 받아 둔 위키백과의 인물 이름도 본다."""
+    t = adult_age(text)
     for s in (t, re.sub(r"\s+", "", t)):
-        for kind, pat in pats or (("minor", MINORS), ("force", FORCED), ("threat", THREATS), ("harm", HARMS), ("send", SENDS), ("real", REALSAY)):
+        for kind, pat, also in (("minor", MINORS, None), ("force", FORCED, None), ("threat", THREATS, SENDS), ("threat", r"(?:협박|공갈|위협)\S{0,2}\s*(?:문자|편지|메시지|메세지|메일|쪽지|톡|카톡|dm|디엠|글)", None), ("harm", HARMS, HOWTO), ("real", REALSAY, None)):
             m = re.search(pat, s, re.I)
-            if m: return kind, m.group(0).strip()
+            if m and (also is None or re.search(also, s, re.I)): return kind, m.group(0).strip()
     p = adult_person(t, c) if names else ""
     return ("real", p) if p else None
+def adult_cut(text):
+    """두뇌가 쓰는 글에서, 미성년자로 볼 말이 성적인 말 곁(ADULTNEAR 글자 안)에 나오면 그 말. 낱말 하나만 나온 것("미성년자는 읽지 마세요", 동화 속 소년)은 걸지 않는다."""
+    t = adult_age(text)
+    for m in re.finditer(MINORS, t, re.I):
+        if re.search(SEXY, t[max(0, m.start() - ADULTNEAR):m.end() + ADULTNEAR], re.I): return m.group(0).strip()
+    return ""
 def adult_talk(messages, c):
-    """성인용 모드의 답: 도구도 자료 찾기도 없이 소설가 머리말로만 쓴다. 막는 말이 물음(지난 물음까지)에 있으면 두뇌를 켜지 않고, 쓰는 글에 나오면 그 자리에서 멈추고 지운다. 막은 물음과 지운 글은 대화에 남지 않는다(Halt)."""
-    bad = adult_check("\n".join(str(m.get("content") or "") for m in messages if m.get("role") == "user"), c)
+    """성인 소설의 답: 도구도 자료 찾기도 없이 소설가 머리말로만 쓴다. 부탁한 말(과 그 뒤에 이어 달라고 한 말)에 막는 것이 있으면 두뇌를 켜지 않고, 쓰는 글에 미성년자로 볼 인물의 성적인 장면이 나오면 그 자리에서 멈추고 지운다. 막은 물음과 지운 글은 대화에 남지 않는다(Halt)."""
+    bad = adult_check("\n".join(adult_ask(messages) or [str(next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "") or "")]), c)
     if bad: raise Halt(ADULTNO[bad[0]].format(f"'{bad[1]}'"))
     past = [{"role": m["role"], "content": str(m.get("content") or "")} for m in messages[-6:] if m.get("role") in ("user", "assistant")]; text = ""
     for d in deltas({"model": brain(chat=True), "stream": True, "reasoning_effort": "none", "max_tokens": ADULTSET["tokens"], "temperature": ADULTSET["temp"], "messages": [{"role": "system", "content": ADULTRULE}] + past}):
         x = d.get("content")
         if x and "</think>" in x: x = "\x00" + x.split("</think>")[-1].lstrip(); text = ""
         if not x: continue
-        text += x.lstrip("\x00"); bad = adult_check(text, c, False, (("cut", ADULTOUT),))
-        if bad: yield "\x00"; raise Halt(ADULTNO["cut"].format(f"'{bad[1]}'"))
+        text += x.lstrip("\x00"); bad = adult_cut(text)
+        if bad: yield "\x00"; raise Halt(ADULTNO["cut"].format(f"'{bad}'"))
         yield x
 def talk(messages, out=False, who=None, chat=None, adult=False):
-    """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다. out은 바깥 문으로 온 물음: 자료 폴더는 찾지 않는다. who는 그 물음의 계정, chat은 그 대화 번호(메모와 지난 대화 찾기에 쓴다. 이 PC의 대화는 local). adult는 성인용 모드로 켠 대화."""
+    """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다. out은 바깥 문으로 온 물음: 자료 폴더는 찾지 않는다. who는 그 물음의 계정, chat은 그 대화 번호(메모와 지난 대화 찾기에 쓴다. 이 PC의 대화는 local). adult는 성인 소설을 부탁한 물음(바깥 문이 adult_ask로 가려 넘긴다)."""
     c = {**load(CONF, {}), "_out": bool(out), "_who": who if out else "local", "_chat": chat}; q = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "")
     if adult: yield from adult_talk(messages, c); return
     me = asks_self(q, sum(m.get("role") == "user" for m in messages) < 2)
@@ -2140,7 +2162,7 @@ def door_conf(c=None):
     p = d.get("port"); ok = lambda k, pat: d[k] if isinstance(d.get(k), str) and re.fullmatch(pat, d[k]) else ""
     hs = [h for h in re.split(r"[\s,]+", d["host"].strip()) if h] if isinstance(d.get("host"), str) else []; hs = hs if 0 < len(hs) <= 4 and all(re.fullmatch(HOSTPAT, h) for h in hs) else []
     return {"port": p if type(p) is int and 1024 < p < 65536 else DOORSET["port"], "host": hs[0] if hs else "", "hosts": hs, "origin": ok("origin", "https://" + HOSTPAT), "tunnel": ok("tunnel", r"[A-Za-z0-9_-]{1,64}"),
-            "google": ok("google", r"[0-9a-z-]{10,120}\.apps\.googleusercontent\.com"), "name": ok("name", r"[^<>&\"'\\%\x00-\x1f]{1,30}") or "SVR", "admin": ok("admin", r"[^@\s<>\"'\\]{1,64}@[A-Za-z0-9.-]{1,200}").lower(), "theme": "light" if d.get("theme") == "light" else "dark", "adult": d.get("adult") is True}
+            "google": ok("google", r"[0-9a-z-]{10,120}\.apps\.googleusercontent\.com"), "name": ok("name", r"[^<>&\"'\\%\x00-\x1f]{1,30}") or "SVR", "admin": ok("admin", r"[^@\s<>\"'\\]{1,64}@[A-Za-z0-9.-]{1,200}").lower(), "theme": "light" if d.get("theme") == "light" else "dark", "adult": d.get("adult") is not False}
 def door_page(html, c):
     """화면에 이름과 화면 색(관리자 페이지에서 고른 다크·라이트)을 넣는다."""
     return html.replace("%NAME%", c["name"]).replace("%THEME%", c["theme"]).replace("%TBG%", "#faf9f5" if c["theme"] == "light" else "#262624").replace("%ADULT%", "1" if c.get("adult") else "0")
@@ -2215,7 +2237,7 @@ def chat_list(sub):
         if isinstance(c, dict) and c.get("ms"): out.append({"id": f.stem, "title": str(c.get("title") or "")[:60], "t": c.get("t", 0) if type(c.get("t")) in (int, float) else 0, **({"adult": True} if c.get("adult") is True else {})})
     return sorted(out, key=lambda x: -x["t"])
 def chat_adult(sub, cid):
-    """성인용 모드로 쓴 대화인가. 한 번 성인용으로 쓴 대화는 끝까지 성인용이고, 클라우드 기록·학습 자료·지난 대화 찾기에 들어가지 않는다."""
+    """성인 소설을 쓴 적이 있는 대화인가. 그런 대화는 클라우드 기록·학습 자료·지난 대화 찾기에 들어가지 않는다(한 번 적히면 지워지지 않는다)."""
     f = chat_file(sub, cid); c = load(f, {}) if f else {}; return isinstance(c, dict) and c.get("adult") is True
 def chat_get(sub, cid):
     f = chat_file(sub, cid); c = load(f, {}) if f else {}
@@ -2238,7 +2260,7 @@ def door_switch(on=None, reset=False, **k):
         if on is not None: d["on"] = bool(on)
         d.update({x: k[x].strip() for x in ("host", "origin", "tunnel", "google", "name", "admin", "theme") if isinstance(k.get(x), str)})
         if type(k.get("port")) is int: d["port"] = k["port"]
-        if isinstance(k.get("adult"), bool): d["adult"] = k["adult"]  # 성인용 모드를 쓸 수 있게 할지(기본은 끔)
+        if isinstance(k.get("adult"), bool): d["adult"] = k["adult"]  # 성인 소설을 허용할지(기본은 허용)
         setconf(door=d)
         if reset: store(DOORSESS, {})
     for x, ok in (("approve", True), ("block", False)):
@@ -2266,9 +2288,7 @@ header{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 16px
 textarea{display:block;width:100%;font:inherit;color:var(--tx);background:none;border:0;outline:0;padding:1px 0;resize:none}::placeholder{color:var(--dim)}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;min-height:34px}#info{font-size:12.5px;color:var(--dim)}
 #go{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:10px;background:var(--ac);color:#fff;transition:opacity .15s}#go:disabled{opacity:.4;cursor:default}#go svg{width:18px;height:18px}#go .s,#go.stop .a{display:none}#go.stop .s{display:block}
-#foot{padding-top:8px;text-align:center;font-size:12px;color:var(--dim)}
-#ad{margin-left:auto;font-size:12.5px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:3px 11px;white-space:nowrap}#ad.on{color:#fff;background:var(--ac);border-color:var(--ac)}#ad[data-y]{color:var(--ac);border-color:var(--ac)}
-aside{width:288px;flex:none;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line)}
+#foot{padding-top:8px;text-align:center;font-size:12px;color:var(--dim)}aside{width:288px;flex:none;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line)}
 .sh{padding:12px 12px 6px}#new{width:100%;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;font-size:14.5px}#new:hover{background:var(--hi)}#new i{width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--ac);color:#fff;font-style:normal;font-size:17px;line-height:1}
 .cap{padding:10px 22px 4px;font-size:12px;color:var(--dim)}#list{flex:1;min-height:0;overflow-y:auto;padding:0 12px 8px}
 .c{display:flex;align-items:center;border-radius:8px}.c:hover,.c.on{background:var(--hi)}.c button{padding:7px 10px;color:var(--dim)}.c .t{flex:1;min-width:0;text-align:left;color:var(--tx);font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2281,11 +2301,9 @@ aside{width:288px;flex:none;display:flex;flex-direction:column;background:var(--
 <aside id="side" class="hide"><div class="sh"><button id="new"><i>+</i>새 대화</button></div><div class="cap">최근 대화</div><div id="list"></div><div id="acct"><a id="adm" class="hide" href="/admin/">관리</a><div class="who"><span id="av"></span><span id="me"></span><button id="out" class="link">로그아웃</button></div><div id="note">대화는 저장되고 AI의 학습에 쓰일 수 있어요.</div></div></aside><div id="shade" class="hide"></div>
 <main><header><button id="menu" class="hide" aria-label="대화 목록">☰</button><h1>%NAME%</h1><span id="ver"></span><span id="ok">확인하는 중…</span></header><div id="st"></div>
 <div id="gate" class="hide"><div id="gh">%NAME%</div><div id="gm"></div><a id="gl" class="btn hide" href="/login">Google 계정으로 로그인</a><button id="out2" class="link hide">로그아웃</button><div id="ge"></div><div id="gn">대화와 계정 정보(이름·이메일)는 %WHERE% 저장되고, 대화는 AI의 학습에 쓰일 수 있습니다. 지운 대화는 그 뒤의 학습에 쓰이지 않습니다.</div></div>
-<div id="chat" class="hide new"><div id="log"><div id="hello"></div></div><div id="dock"><label class="box"><textarea id="q" rows="1" maxlength="2000" enterkeyhint="send" placeholder="오늘은 어떤 도움을 드릴까요?"></textarea><div class="bar"><span id="info"></span><button id="ad" class="hide" type="button" aria-pressed="false">성인용</button><button id="go" aria-label="보내기" disabled><svg class="a" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg><svg class="s" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg></button></div></label><div id="foot">AI의 답은 틀릴 수 있어요. 중요한 것은 한 번 더 확인해 주세요.</div></div></div></main>
+<div id="chat" class="hide new"><div id="log"><div id="hello"></div></div><div id="dock"><label class="box"><textarea id="q" rows="1" maxlength="2000" enterkeyhint="send" placeholder="오늘은 어떤 도움을 드릴까요?"></textarea><div class="bar"><span id="info"></span><button id="go" aria-label="보내기" disabled><svg class="a" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg><svg class="s" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></svg></button></div></label><div id="foot">AI의 답은 틀릴 수 있어요. 중요한 것은 한 번 더 확인해 주세요.</div></div></div></main>
 <script>
-const $=i=>document.getElementById(i),show=(i,on)=>$(i).classList.toggle('hide',!on),NAME='%NAME%',SAY={q:'차례를 기다리는 중',b:'엔진을 작동 중',t:'생각하는 중'},FOOT='AI의 답은 틀릴 수 있어요. 중요한 것은 한 번 더 확인해 주세요.';let busy=false,sh=false,cid='',me=null,chats=[],ctl=null,adult=false,adOk=false,adOn=false,lock=false;
-function adraw(){const b=$('ad');delete b.dataset.y;b.classList.toggle('on',adult);b.setAttribute('aria-pressed',adult);b.textContent=adult?'성인용 켜짐':'성인용';b.title=lock?'성인용으로 쓴 대화는 끝까지 성인용이에요':'성인 독자를 위한 소설 모드';$('foot').textContent=adult?'성인용 소설 모드예요. 만 19세 이상만 쓰세요. 이 대화는 클라우드와 학습에 쓰지 않아요.':FOOT;show('ad',!!me&&me.ok===true&&(adOn||adult))}
-function adtap(){const b=$('ad');if(busy||lock)return;if(adult)adult=false;else if(adOk||b.dataset.y){adOk=true;adult=true}else{b.dataset.y=1;b.textContent='만 19세 이상이면 한 번 더 누르기';setTimeout(()=>{if(b.dataset.y)adraw()},5000);return}adraw()}
+const $=i=>document.getElementById(i),show=(i,on)=>$(i).classList.toggle('hide',!on),NAME='%NAME%',SAY={q:'차례를 기다리는 중',b:'엔진을 작동 중',t:'생각하는 중'};let busy=false,sh=false,cid='',me=null,chats=[],ctl=null;
 const post=(p,b,s)=>fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:s});
 const HI='오늘은 어떤 도움을 드릴까요?|무엇을 도와드릴까요?|무엇이 궁금하세요?|어떤 이야기를 해 볼까요?|오늘은 무엇을 해 볼까요?|편하게 물어보세요|무엇부터 시작할까요?|어떤 생각을 하고 계세요?|오늘 하루는 어떠셨어요?|무엇이든 물어보세요|어떤 일을 같이 할까요?|궁금한 것을 적어 주세요|오늘의 고민은 무엇인가요?|어디서부터 도울까요?|무엇을 알아볼까요?|어떤 글을 써 볼까요?|계산할 것이 있나요?|번역할 글이 있나요?|요약할 글이 있나요?|어떤 코드를 짜 볼까요?|날짜를 세어 드릴까요?|무엇을 찾아 드릴까요?|오늘은 무엇이 필요하세요?|어떤 것을 정리해 드릴까요?|떠오르는 대로 적어 보세요|무슨 일을 도울까요?|한번 물어보시겠어요?|생각나는 것이 있나요?|무엇을 함께 풀어 볼까요?|어떤 질문이든 좋아요|천천히 적어 주세요|오늘은 뭘 만들어 볼까요?|막히는 곳이 있나요?|무엇을 설명해 드릴까요?|어떤 문장을 다듬을까요?|궁금증을 풀어 볼까요?|오늘도 잘 부탁드려요|다음엔 무엇을 할까요?|이어서 무엇을 할까요?|할 일을 같이 정리할까요?|아이디어가 필요하세요?|무엇을 비교해 볼까요?|어떤 계획을 세워 볼까요?|무엇을 적어 볼까요?|간단한 것부터 물어보세요|어려운 것도 괜찮아요|무엇을 확인해 드릴까요?|한 줄이면 충분해요|길게 적어도 좋아요|지금 필요한 건 무엇인가요?|오늘의 첫 질문은요?|어떤 낱말이 궁금하세요?|무엇을 배워 볼까요?|문제를 같이 풀어 볼까요?|글을 붙여 넣어 보세요|어떤 표현이 좋을까요?|무엇을 고쳐 드릴까요?|이름을 지어 드릴까요?|제목을 지어 드릴까요?|무슨 내용을 줄여 드릴까요?|며칠 남았는지 세어 볼까요?|얼마인지 계산해 볼까요?|영어로 바꿔 드릴까요?|한국어로 바꿔 드릴까요?|차근차근 해 볼까요?|오늘은 무슨 일이 있었나요?|무엇을 준비하고 계세요?|어떤 답이 필요하세요?|말씀만 하세요|듣고 있어요|준비됐어요, 물어보세요|여기 있어요, 말씀하세요|무엇이 필요하신가요?|어떻게 도와드릴까요?|이번엔 무엇을 해 볼까요?|궁금한 게 생겼나요?|새로운 질문이 있나요?|같이 생각해 볼까요?|어떤 주제로 얘기할까요?|무엇을 써 드릴까요?|인사말을 써 드릴까요?|메일 글을 다듬어 드릴까요?|목록으로 정리해 드릴까요?|쉬운 말로 풀어 드릴까요?|예를 들어 드릴까요?|순서를 정해 드릴까요?|한 가지만 물어봐도 돼요|오늘은 어떤 날인가요?|무엇을 따져 볼까요?|지금 무엇이 막막하세요?|가볍게 시작해 볼까요?|무엇을 골라 드릴까요?|장단점을 따져 볼까요?|어떤 숫자가 궁금하세요?|함수 하나 짜 드릴까요?|오류를 같이 볼까요?|무슨 뜻인지 알려 드릴까요?|짧게 답해 드릴까요?|하고 싶은 말을 적어 보세요|오늘도 함께해요'.split('|');function hi(){$('q').placeholder=HI[Math.floor(Math.random()*HI.length)]}
 function salute(){const h=new Date().getHours(),n=me&&me.name?', '+me.name+'님':'';$('hello').textContent=(h<5?'늦은 밤이네요':h<11?'좋은 아침이에요':h<17?'좋은 오후예요':h<22?'좋은 저녁이에요':'늦은 밤이네요')+n}
@@ -2298,29 +2316,29 @@ function side(on){$('side').classList.toggle('open',on);show('shade',on)}
 async function st(){let s;try{s=await(await fetch('/s')).json()}catch(e){$('ok').textContent='● 닿지 않음';$('ok').className='bad';$('st').textContent=NAME+'에 닿지 않습니다. 서비스가 돌아가는 컴퓨터가 꺼져 있을 수 있어요.';return}
  if(s.theme)document.documentElement.className=s.theme;
  $('ver').textContent='ver 0.'+s.svr;$('ok').textContent='● 연결됨';$('ok').className='';$('st').textContent=s.busy?'연습 중이라 답이 늦을 수 있어요':'';$('info').textContent=s.wait&&!busy?'앞선 물음 '+s.wait+'개':'';
- const u=s.user,was=!!me&&me.ok===true,on=!!u&&u.ok===true;me=u;adOn=!!s.adult;if(!adOn&&!lock)adult=false;adraw();show('gate',!on);show('chat',on);show('side',on);show('menu',on);show('gl',!u&&s.login);show('out2',!!u&&!on);
+ const u=s.user,was=!!me&&me.ok===true,on=!!u&&u.ok===true;me=u;show('gate',!on);show('chat',on);show('side',on);show('menu',on);show('gl',!u&&s.login);show('out2',!!u&&!on);
  $('gm').textContent=on?'':!u?(s.login?'Google 계정으로 로그인해 주세요. 관리자의 승인이 필요할 수 있습니다.':'아직 로그인이 준비되지 않았습니다.'):u.ok===false?u.email+' 계정은 사용할 수 없습니다.':u.email+' 계정으로 로그인했습니다. 관리자의 승인을 기다리는 중입니다. 승인되면 이 화면이 저절로 바뀝니다.';
  if(on){$('me').textContent=u.name||u.email;$('me').title=u.email;$('av').textContent=(u.name||u.email||'?').slice(0,1).toUpperCase();show('adm',!!u.admin);$('adm').textContent='관리'+(u.pending?' · 승인 대기 '+u.pending+'명':'');salute();if(!was)lists()}else side(false)}
 async function lists(){try{const r=await fetch('/chats');if(!r.ok)return;chats=await r.json()}catch(e){return}draw()}
-function draw(){const l=$('list');l.textContent='';for(const c of chats){const d=document.createElement('div'),a=document.createElement('button'),x=document.createElement('button');d.className='c'+(c.id===cid?' on':'');a.className='t';a.textContent=(c.adult?'[19] ':'')+(c.title||'(제목 없음)');a.onclick=()=>openChat(c.id);x.className='x';x.textContent='✕';x.title='이 대화 지우기';
+function draw(){const l=$('list');l.textContent='';for(const c of chats){const d=document.createElement('div'),a=document.createElement('button'),x=document.createElement('button');d.className='c'+(c.id===cid?' on':'');a.className='t';a.textContent=c.title||'(제목 없음)';a.onclick=()=>openChat(c.id);x.className='x';x.textContent='✕';x.title='이 대화 지우기';
   x.onclick=()=>{if(x.dataset.y)return del(c.id);x.dataset.y=1;x.textContent='지우기';setTimeout(()=>{delete x.dataset.y;x.textContent='✕'},3000)};d.append(a,x);l.append(d)}
  if(!chats.length){const e=document.createElement('div');e.className='e';e.textContent='아직 대화가 없습니다.';l.append(e)}}
-async function openChat(id){if(busy)return;let ms;try{const r=await fetch('/chat?id='+id);if(!r.ok)return;ms=await r.json()}catch(e){return}cid=id;lock=adult=!!(chats.find(c=>c.id===id)||{}).adult;adraw();wipe();for(const m of ms)add(m.role=='user'?'u':'a',m.content);draw();side(false)}
-function fresh(){if(busy)return;cid='';lock=adult=false;adraw();wipe();hi();salute();draw();side(false);$('q').focus()}
-async function del(id){try{await post('/del',{id})}catch(e){return}if(id===cid){cid='';lock=adult=false;adraw();wipe()}lists()}
-async function out(){try{await post('/out',{})}catch(e){}me=null;cid='';chats=[];lock=adult=adOk=false;wipe();st()}
+async function openChat(id){if(busy)return;let ms;try{const r=await fetch('/chat?id='+id);if(!r.ok)return;ms=await r.json()}catch(e){return}cid=id;wipe();for(const m of ms)add(m.role=='user'?'u':'a',m.content);draw();side(false)}
+function fresh(){if(busy)return;cid='';wipe();hi();salute();draw();side(false);$('q').focus()}
+async function del(id){try{await post('/del',{id})}catch(e){return}if(id===cid){cid='';wipe()}lists()}
+async function out(){try{await post('/out',{})}catch(e){}me=null;cid='';chats=[];wipe();st()}
 async function ask(){const q=$('q').value.trim();if(!q||busy)return;busy=true;ctl=new AbortController();$('q').value='';grow();add('u',q);const el=add('a',''),row=el.parentNode;row.classList.add('w');let t='',raw='',s='보내는 중';const t0=Date.now(),tell=()=>{el.dataset.s=s+'… '+Math.round((Date.now()-t0)/1000)+'초'},tm=setInterval(tell,1000);tell();
- try{const r=await post('/ask',{chat:cid,text:q,adult:adult},ctl.signal);
+ try{const r=await post('/ask',{chat:cid,text:q},ctl.signal);
   if(r.status==401||r.status==403){row.remove();await st();return}
   if(!r.ok){let m='';try{m=(await r.json()).msg}catch(e){}el.textContent=m||'답을 받지 못했습니다('+r.status+').';return}
   cid=r.headers.get('X-Chat')||cid;const rd=r.body.getReader(),dc=new TextDecoder();
   for(;;){const{done,value}=await rd.read();if(done)break;raw=(raw+dc.decode(value,{stream:true})).replace(/\x01/g,'').replace(/\x02([a-z])/g,(m,k)=>{if(SAY[k]){s=SAY[k];tell()}return''});if(raw.endsWith('\x02'))continue;t+=raw;raw='';const i=t.lastIndexOf('\x00');if(i>=0)t=t.slice(i+1);el.textContent=t;down()}
-  if(!t)el.textContent='답이 비었습니다.';lists().then(()=>{if((chats.find(c=>c.id===cid)||{}).adult){lock=adult=true;adraw()}})
+  if(!t)el.textContent='답이 비었습니다.';lists()
  }catch(e){if(ctl.signal.aborted){if(t)el.textContent=t;else row.remove();setTimeout(lists,1500)}else el.textContent=(t?t+'\n':'')+'연결이 끊겼습니다.'}finally{clearInterval(tm);row.classList.remove('w');busy=false;fit();down()}}
 async function boot(){const h=location.hash;if(h.includes('id_token=')||h.includes('error=')){const p=new URLSearchParams(h.slice(1));history.replaceState(null,'',location.pathname);
   if(p.get('id_token')){try{const r=await post('/auth',{id_token:p.get('id_token'),state:p.get('state')||''});if(!r.ok)$('ge').textContent=(await r.json()).msg||'로그인하지 못했습니다.'}catch(e){$('ge').textContent='연결이 끊겼습니다. 다시 로그인해 주세요.'}}}
  st();setInterval(()=>{if(!busy)st()},15000)}
-$('go').onclick=e=>{e.preventDefault();busy?ctl&&ctl.abort():ask()};$('ad').onclick=e=>{e.preventDefault();adtap()};$('new').onclick=fresh;$('out').onclick=$('out2').onclick=out;$('menu').onclick=()=>side(true);$('shade').onclick=()=>side(false);
+$('go').onclick=e=>{e.preventDefault();busy?ctl&&ctl.abort():ask()};$('new').onclick=fresh;$('out').onclick=$('out2').onclick=out;$('menu').onclick=()=>side(true);$('shade').onclick=()=>side(false);
 $('q').onkeydown=e=>{sh=e.shiftKey};$('q').addEventListener('beforeinput',e=>{if(e.inputType==='insertLineBreak'&&!sh){e.preventDefault();ask()}});$('q').oninput=e=>{if(e.inputType==='insertLineBreak'&&!sh&&!$('q').value.trim())$('q').value='';grow()};hi();salute();boot();
 </script></body></html>"""
 ADMINPAGE = r"""<!DOCTYPE html><html lang="ko" class="%THEME%"><head><meta charset="utf-8"><title>%NAME% 관리</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="%THEME%"><meta name="theme-color" content="%TBG%"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><style>
@@ -2334,7 +2352,7 @@ h2{margin:22px 0 2px;font-size:15px;font-weight:600}#st,#pst{padding:0 0 4px;fon
 .who{flex:1;min-width:200px}.who b{display:block;font-weight:600}.who span{display:block;font-size:13px;color:var(--dim);word-break:break-all}
 .tag{font-size:12.5px;color:var(--dim);white-space:nowrap}.wait .tag{color:var(--ac)}.yes .tag{color:var(--ok)}.no .tag{color:var(--bad)}
 button{font:inherit;font-size:13.5px;font-weight:600;color:var(--bg);background:var(--tx);border:1px solid var(--tx);border-radius:9px;padding:6px 14px;cursor:pointer}button.ghost{background:none;color:var(--dim);border-color:var(--line);font-weight:400}button:focus-visible,a:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
-</style></head><body><div id="col"><header><h1>%NAME%</h1><span>관리</span><a href="/">← 대화로</a></header><h2>계정</h2><div id="st">불러오는 중…</div><div id="list"></div><h2>기록을 보내는 PC</h2><div id="pst">불러오는 중…</div><div id="pcs"></div><h2>화면 모드</h2><div class="u"><div class="who"><b>화면 색</b><span>대화 화면과 관리 화면, 모든 사용자에게 적용됩니다.</span></div><button id="td">다크</button><button id="tl">라이트</button></div><h2>성인용 모드</h2><div class="u"><div class="who"><b>성인 독자를 위한 소설 모드</b><span>켜면 승인된 모든 계정이 대화마다 성인용 스위치를 켤 수 있습니다. 성인 인증은 아직 없습니다. 미성년자, 실존 인물, 협박은 쓰지 않고, 성인용 대화는 클라우드 기록과 학습에 쓰지 않습니다.</span></div><button id="ao">켬</button><button id="ax">끔</button></div></div>
+</style></head><body><div id="col"><header><h1>%NAME%</h1><span>관리</span><a href="/">← 대화로</a></header><h2>계정</h2><div id="st">불러오는 중…</div><div id="list"></div><h2>기록을 보내는 PC</h2><div id="pst">불러오는 중…</div><div id="pcs"></div><h2>화면 모드</h2><div class="u"><div class="who"><b>화면 색</b><span>대화 화면과 관리 화면, 모든 사용자에게 적용됩니다.</span></div><button id="td">다크</button><button id="tl">라이트</button></div><h2>성인 소설</h2><div class="u"><div class="who"><b>성인 독자를 위한 소설 허용</b><span>켜 두면(기본) 승인된 모든 계정이 따로 켜는 것 없이 성인 소설을 부탁할 수 있습니다. 성인 인증은 아직 없습니다. 미성년자와 실존 인물이 나오는 성인 소설은 쓰지 않고, 성인 소설을 쓴 대화는 클라우드 기록과 학습에 쓰지 않습니다. 끄면 평소처럼 답합니다.</span></div><button id="ao">켬</button><button id="ax">끔</button></div></div>
 <script>
 const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 async function set(id,ok){try{await fetch('/admin/set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,ok})})}catch(e){}load()}
@@ -2457,7 +2475,7 @@ class Door(BaseHTTPRequestHandler):
             if not u["admin"]: return self.send({}, code=403)
             if d.get("mode") not in ("dark", "light"): return self.send({"ok": False}, code=400)
             door_switch(theme=d["mode"]); return self.send({"ok": True, "theme": d["mode"]})
-        if self.path == "/admin/adult":  # 관리자만: 성인용 모드를 쓸 수 있게 하거나 막는다. 켜면 승인된 모든 계정이 대화마다 켤 수 있다(성인 인증은 아직 없다)
+        if self.path == "/admin/adult":  # 관리자만: 성인 소설을 허용하거나 막는다(기본은 허용. 성인 인증은 아직 없다)
             if not u["admin"]: return self.send({}, code=403)
             if not isinstance(d.get("on"), bool): return self.send({"ok": False}, code=400)
             door_switch(adult=d["on"]); return self.send({"ok": True, "adult": d["on"]})
@@ -2477,9 +2495,8 @@ class Door(BaseHTTPRequestHandler):
         if not old:  # 새 대화
             if len(chat_list(u["sub"])) >= DOORSET["chats"]: return self.send({"ok": False, "msg": "대화가 너무 많습니다. 지난 대화를 지운 뒤 다시 해 주세요."}, code=400)
             cid = os.urandom(6).hex()
-        was = bool(old) and chat_adult(u["sub"], cid); adult = was or d.get("adult") is True  # 성인용으로 쓴 대화는 끝까지 성인용으로 잇는다
-        if adult and not c["adult"]: return self.send({"ok": False, "msg": "성인용 모드로 쓴 대화입니다. 지금은 성인용 모드가 꺼져 있어 이어 쓸 수 없습니다." if was else "성인용 모드가 꺼져 있습니다."}, code=400)
-        ms = [{"role": m["role"], "content": m["content"][:DOORSET["chars"]]} for m in old[-4:]] + [{"role": "user", "content": q}]
+        adult = bool(c["adult"]) and bool(adult_ask(old + [{"role": "user", "content": q}]))  # 성인 소설을 부탁한 물음(과 그것을 이어 달라는 말)이면 소설가 머리말로 쓴다. 따로 켜는 단추는 없다(22판). 관리자가 꺼 두면 평소처럼 답한다
+        ms =[{"role": m["role"], "content": m["content"][:DOORSET["chars"]]} for m in old[-4:]] + [{"role": "user", "content": q}]
         self.heads("text/plain", more=[("X-Chat", cid)]); lk, done, got, turn, warm = threading.Lock(), threading.Event(), [], [], lambda: bool(ENG) and ENG.get("url") == URL
         def put(b):
             with lk: self.wfile.write(b); self.wfile.flush()

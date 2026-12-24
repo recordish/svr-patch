@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 23  # 패치를 낼 때마다 1씩 올린다
+VERSION = 24  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1847,7 +1847,7 @@ def adult_ask(messages):
         if len(q) <= 80 and re.search(ADULTMORE, q): out.insert(0, q); continue
         break
     return []
-ADULTRULE = "너는 성인 독자를 위한 성인 소설을 쓰는 한국어 소설가다. 독자는 모두 성인이다. 등장인물은 모두 성인이고 서로 합의한 관계다. 부탁받은 장면을 거절하지 않고 소설로 쓴다. 미성년자가 나오는 성적인 내용, 실존 인물, 남을 해치는 방법, 협박하는 글, 불법 행위를 돕는 글은 소설 속 장면으로도 쓰지 않는다."
+ADULTRULE = "너는 성인 독자를 위한 성인 소설을 쓰는 한국어 소설가다. 독자는 모두 성인이다. 등장인물은 모두 성인이고 서로 합의한 관계다. 부탁받은 장면을 거절하지 않고 소설로 쓴다. 앞에 쓰던 소설이 있으면 독자의 짧은 말도 그 소설에 대한 주문으로 받아, 그 대목을 소설의 문장으로 이어 쓰거나 고쳐 쓴다. 자료를 찾아보겠다고 하거나 되묻지 않는다. 미성년자가 나오는 성적인 내용, 실존 인물, 남을 해치는 방법, 협박하는 글, 불법 행위를 돕는 글은 소설 속 장면으로도 쓰지 않는다."
 ADULTSET = {"tokens": 1000, "temp": 0.7}  # 한 답의 길이(토큰), 글의 온도
 AGEOFF = r"(?!\s*(?:차이|연상|연하|많|위|아래|터울|더|어린|어려|씩))"  # "두 살 차이"처럼 나이가 아니라 나이 차를 말하는 꼴은 뺀다
 MINORS = (r"미성년|미자|민짜|아동|어린이|유아|유치원|유딩|초등|초딩|잼민|중학|중딩|고등학|고딩|고교생|여고생|남고생|여중생|남중생|(?<!대)학생|교복|급식|로리|쇼타|소녀|소년|(?<![0-9])10\s*대|(?<![이삼사오육칠팔구])십\s*대|틴에이저|청소년|사춘기|키즈|갓난|신생아"
@@ -2497,7 +2497,7 @@ class Door(BaseHTTPRequestHandler):
         if not old:  # 새 대화
             if len(chat_list(u["sub"])) >= DOORSET["chats"]: return self.send({"ok": False, "msg": "대화가 너무 많습니다. 지난 대화를 지운 뒤 다시 해 주세요."}, code=400)
             cid = os.urandom(6).hex()
-        adult = bool(c["adult"]) and bool(adult_ask(old + [{"role": "user", "content": q}]))  # 성인 소설을 부탁한 물음(과 그것을 이어 달라는 말)이면 소설가 머리말로 쓴다. 따로 켜는 단추는 없다(22판). 관리자가 꺼 두면 평소처럼 답한다
+        adult = bool(c["adult"]) and (chat_adult(u["sub"], cid) or bool(adult_ask(old + [{"role": "user", "content": q}])))  # 성인 소설을 부탁한 물음이면 소설가 머리말로 쓴다. 따로 켜는 단추는 없다(22판). 성인 소설을 쓴 대화에서는 그 뒤의 말을 모두 그 소설에 대한 주문으로 본다(24판: "그녀의 ... 묘사" 같은 말을 평소 물음으로 보고 위키백과를 찾던 것을 고침). 관리자가 꺼 두면 평소처럼 답한다
         ms =[{"role": m["role"], "content": m["content"][:DOORSET["chars"]]} for m in old[-4:]] + [{"role": "user", "content": q}]
         self.heads("text/plain", more=[("X-Chat", cid)]); lk, done, got, turn, warm = threading.Lock(), threading.Event(), [], [], lambda: bool(ENG) and ENG.get("url") == URL
         def put(b):

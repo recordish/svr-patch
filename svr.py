@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 17  # 패치를 낼 때마다 1씩 올린다
+VERSION = 18  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1355,7 +1355,7 @@ def undo():
 # 대화 도구: 읽고 셈하기만 한다. 파일을 고치거나 프로그램을 돌리거나 인터넷에 나가지 않는다.
 OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow, ast.USub: operator.neg, ast.UAdd: operator.pos}
 FNS, DAYS = {"round": round, "abs": abs, "min": min, "max": max, "sqrt": math.sqrt}, "월화수목금토일"
-TOOLSET = {"tool_rounds": 3, "doc_parts": 3, "doc_chars": 600, "wiki_chars": 800}  # 한 답에 도구를 부르는 횟수(같은 것을 또 부르면 세지 않고 앞의 결과를 준다), 자료에서 가져오는 토막 수, 토막 길이(글자), 위키백과 토막 길이(글자). 설정 파일의 같은 이름 칸이 있으면 그 값을 쓴다
+TOOLSET = {"tool_rounds": 3, "doc_parts": 3, "doc_chars": 600, "wiki_chars": 800, "notes": 50, "note_chars": 200, "chat_parts": 3, "chat_chars": 300}  # 한 답에 도구를 부르는 횟수(같은 것을 또 부르면 세지 않고 앞의 결과를 준다), 자료에서 가져오는 토막 수, 토막 길이(글자), 위키백과 토막 길이(글자). 설정 파일의 같은 이름 칸이 있으면 그 값을 쓴다
 def knob(k, c=None): v = (load(CONF, {}) if c is None else c).get(k); return v if type(v) is int and v > 0 else TOOLSET[k]
 def calc(expression):
     """식을 파이썬으로 돌리지 않고, 숫자와 사칙연산·괄호·몇 가지 함수만 직접 읽어 셈한다."""
@@ -1494,18 +1494,103 @@ def search_wiki(f, query, top, size, loose=True):
         try: return [f"[위키백과: {(t + ' - ' + s if s else t).replace(']', ')')}] " + b.replace("\n[", "\n [") for _, _, t, s, b in wiki_find(db, query, top, size, loose)]
         finally: db.close()
     except Exception: return []
+# ---------- 줄임말과 새말: 작은 두뇌가 모르는 말은 뜻을 머리말로 알려 준다 ----------
+SLANG = {"점메추": "점심 메뉴 추천", "저메추": "저녁 메뉴 추천", "아메추": "아침 메뉴 추천", "야메추": "야식 메뉴 추천", "점저": "점심 겸 저녁", "아점": "아침 겸 점심", "맛점": "맛있는 점심", "혼밥": "혼자 먹는 밥", "혼술": "혼자 마시는 술", "존맛": "아주 맛있음", "jmt": "아주 맛있음",
+    "갑분싸": "갑자기 분위기가 싸해짐", "별다줄": "별걸 다 줄인다", "스불재": "스스로 불러온 재앙", "억텐": "억지로 끌어올린 기분", "찐텐": "진짜로 신난 기분", "알잘딱깔센": "알아서 잘, 딱 깔끔하고 센스 있게", "갓생": "부지런하고 알차게 사는 삶", "중꺾마": "중요한 것은 꺾이지 않는 마음",
+    "내돈내산": "내 돈으로 내가 산 것", "꾸안꾸": "꾸민 듯 안 꾸민 듯한 차림", "얼죽아": "얼어 죽어도 아이스 아메리카노", "소확행": "작지만 확실한 행복", "워라밸": "일과 삶의 균형", "많관부": "많은 관심 부탁드립니다", "오운완": "오늘 운동 완료", "자만추": "자연스러운 만남 추구",
+    "만반잘부": "만나서 반가워, 잘 부탁해", "케바케": "경우에 따라 다름", "복세편살": "복잡한 세상 편하게 살자", "이왜진": "이게 왜 진짜야", "어쩔티비": "어쩌라고", "킹받": "몹시 화가 남", "불금": "불타는 금요일", "칼퇴": "정해진 시간에 바로 퇴근", "월루": "일은 안 하고 월급만 받는 것",
+    "최애": "가장 좋아하는 것", "덕질": "좋아하는 것에 깊이 빠져 하는 활동", "입덕": "어떤 것의 팬이 됨", "탈덕": "팬을 그만둠", "현타": "문득 현실을 깨닫고 허탈해짐", "멘붕": "정신이 무너질 만큼 당황함", "노잼": "재미없음", "꿀잼": "아주 재미있음", "극혐": "몹시 싫음",
+    "ㅇㅈ": "인정", "ㄱㅅ": "감사합니다", "ㅊㅋ": "축하합니다", "ㅈㅅ": "죄송합니다", "ㄱㄱ": "하자, 가자", "ㅇㅋ": "알겠어", "ㄴㄴ": "아니"}
+PICKS = r"추천|뭐\s*먹|뭘\s*먹"  # 골라 달라는 말: 자료에서 찾을 사실이 아니다
+def slang(q):
+    """물음에 든 줄임말과 새말의 뜻(다섯 개까지). svr 폴더의 words.txt에 "말 = 뜻"을 한 줄씩 적으면 더해진다(같은 말이면 적은 뜻이 이긴다)."""
+    d = dict(SLANG)
+    try:
+        for l in (HOME / "words.txt").read_text(encoding="utf-8-sig").splitlines()[:500]:
+            k, _, v = l.partition("="); k, v = k.strip().lower(), " ".join(v.split())[:80]
+            if 1 < len(k) <= 20 and v and not re.search(r"[<>\\]", k + v): d[k] = v
+    except (OSError, ValueError): pass
+    low = str(q or "").lower(); hits = [(k, v) for k, v in d.items() if k in low]
+    return [(k, v) for k, v in hits if not any(k != x and k in x for x, _ in hits)][:5]  # 긴 말에 든 짧은 말은 뺀다
+def unslang(q, hits):
+    """줄임말을 뜻으로 바꾼 물음. 내밀 도구를 고를 때만 쓴다(두뇌에는 물음을 그대로 준다)."""
+    for k, v in hits: q = re.sub(re.escape(k), v, str(q), flags=re.I)
+    return q
+# ---------- 메모와 지난 대화: 기억해 달라는 것을 적어 두고, 전에 나눈 대화에서 찾는다 ----------
+KEEPS, KEEPLOCK = HOME / "memos", threading.Lock()
+MEMOSAY = r"(?:이거|이것|이건|꼭|좀|잘)?\s*(?:기억해|기억하고|메모해|외워|적어\s*(?:둬|놔|두))\S*(?:\s*(?:줘요|줘|주세요|둬|놔|줄래))?[.!?~]*|잊지\s*마\S*[.!?~]*"  # 적어 달라는 말(적을 내용에서 뺀다)
+PASTS = r"(?<![가-힣])(?:지난\s*번|저번|예전|이전|그전|전)에?\s*(?:내가|네가|니가|우리|너랑|나랑|말|얘기|이야기|물어|대화|알려|했던|추천|가르쳐|설명)|지난\s*대화|이전\s*대화|(?:말|얘기|이야기)했던|물어\s*봤던|알려\s*줬던"  # 전에 나눈 대화를 묻는 말
+PASTWORDS = r"지난\w*|저번\w*|그?전에|예전\w*|이전|대화\w*|말했\w*|말한|얘기\w*|이야기\w*|물어\w*|뭐\w*|무엇\w*|알려\w*|내가|네가|우리"  # 지난 대화에서 찾을 때 낱말로 치지 않는 말
+def account(who): return bool(re.fullmatch(r"[0-9]{5,40}", str(who)))  # 바깥 문으로 들어온 계정인가(이 PC의 대화는 local)
+def kept_file(who): return KEEPS / f"{who}.json" if account(who) or who == "local" else None
+def kept(who):
+    """그 사람이 기억해 달라고 한 것들. 오래된 것부터. 계정마다 따로라 남의 것은 보이지 않는다."""
+    f = kept_file(who); d = load(f, []) if f else []
+    return [x for x in d if isinstance(x, dict) and isinstance(x.get("text"), str) and x["text"].strip()] if isinstance(d, list) else []
+def keep_note(text, c=None):
+    """기억해 달라는 것을 적어 둔다. 같은 글은 한 번만, 정한 개수를 넘으면 오래된 것부터 밀려난다."""
+    who = (c or {}).get("_who"); f = kept_file(who); text = " ".join(str(text or "").split())[:knob("note_chars", c)]
+    if not f or len(text) < 2: return "적어 두지 못함"
+    with KEEPLOCK: KEEPS.mkdir(exist_ok=True); store(f, ([x for x in kept(who) if x["text"] != text] + [{"t": time.strftime("%Y-%m-%d"), "text": text}])[-knob("notes", c):])
+    return f"적어 둠: {text}"
+def drop_note(text, c=None):
+    """적어 둔 것 가운데 그 낱말이 든 것을 지운다. 모두 지우라고 하면 다 지운다."""
+    who = (c or {}).get("_who"); f = kept_file(who); text = str(text or "").lower(); ws = [w for w in re.findall(r"\w+", text) if len(w) > 1 and not re.fullmatch(r"메모\w*|기억\w*|지워\w*|삭제\w*|잊어\w*|내용|관련|대한", w)]
+    if not f: return "지울 메모를 찾지 못함"
+    with KEEPLOCK:
+        ns = kept(who); left = [] if re.search(r"모두|전부|모든|다\s*지워|싹", text) else [x for x in ns if not any(w in x["text"].lower() or len(w) > 2 and w[:-1] in x["text"].lower() for w in ws)]
+        if len(left) == len(ns): return "지울 메모를 찾지 못함"
+        store(f, left)
+    return f"메모 {len(ns) - len(left)}개를 지움"
+def kept_pick(who, q, every=False):
+    """머리말에 넣어 줄 메모. 적어 둔 것을 물으면(every) 최근 20개, 아니면 물음과 낱말이 겹치는 것과 가장 최근 것 몇 개만(작은 두뇌는 머리말이 길면 흔들린다)."""
+    ns = kept(who); ws = {w[:2] for w in re.findall(r"\w+", str(q or "").lower()) if len(w) > 1}; hit = [x for x in ns if any(w in x["text"].lower() for w in ws)][-5:]
+    out, size = [], 0
+    for x in reversed(ns[-20:] if every else [x for x in ns if x in hit or x in ns[-3:]]):
+        size += len(x["text"])
+        if size > (2000 if every else 600): break
+        out.insert(0, x["text"])
+    return out
+def memo_kind(q):
+    """메모에 대한 말인가: 적어 달라(save), 지워 달라(drop), 적어 둔 것을 묻는다(ask). 아니면 빈 글. 긴 글을 받았을 때와 전에 나눈 대화를 물을 때는 메모로 치지 않는다."""
+    low = str(q or "").lower()
+    if len(low) > 200 or not re.search(r"기억(?:해|하|나|한|할)|메모(?![리장])|외워|적어\s*(?:둬|놔|두|둔)|잊지\s*마|잊어", low): return ""
+    ask = bool(re.search(r"\?\s*$", low)) and not re.search(r"(?:줄래|주겠\S*|줄\s*수\s*있\S*)\s*\?\s*$", low)
+    if not ask and re.search(r"지워|삭제|잊어\s*(?:줘|주세요|버려)", low): return "drop"
+    if not ask and re.search(r"(?:기억|메모|외워|적어)\S{0,3}\s*(?:해\s*)?(?:줘|주세요|둬|놔|두세요|줄래)|잊지\s*마", low): return "save"
+    if ask or re.search(r"뭐|무엇|뭘|무슨|어떤|있어|있니|있나|알려|보여|말해\s*(?:줘|봐)|목록", low): return "" if re.search(PASTS, low) else "ask"
+    return "save" if re.search(r"기억해|기억하고|메모해|메모\s+해|외워|적어\s*(?:둬|놔|두)", low) else ""
+def memo_text(q, messages):
+    """두뇌가 적는 도구를 부르지 않았을 때 적어 둘 글: 물음에서 적어 달라는 말만 뺀 것. 남는 것이 없으면("그거 기억해 줘") 바로 앞의 물음."""
+    t = re.sub(MEMOSAY, " ", str(q)).strip(" ,.!:"); us = [str(m.get("content") or "") for m in messages if m.get("role") == "user"]
+    return t if len(t) >= 6 else us[-2].strip() if len(us) > 1 and us[-2].strip() else t or str(q)
+def find_chats(query, c=None):
+    """그 계정이 전에 나눈 대화에서 낱말이 든 물음과 답을 찾는다. 지금 하고 있는 대화는 뺀다. 남의 대화는 찾지 않는다."""
+    who, cur = str((c or {}).get("_who")), (c or {}).get("_chat"); ws = list(dict.fromkeys(w for w in re.findall(r"\w+", str(query or "").lower()) if len(w) > 1 and not re.fullmatch(PASTWORDS, w)))
+    if not account(who) or not ws: return "지난 대화에 없음"
+    hits, size = [], knob("chat_chars", c)
+    for x in chat_list(who):
+        ms = chat_get(who, x["id"]) if x["id"] != cur else []
+        for i in range(len(ms) - 1):
+            if ms[i]["role"] != "user" or ms[i + 1]["role"] != "assistant": continue
+            a = re.sub(USED, "", ms[i + 1]["content"]); t = (ms[i]["content"] + "\n" + a).lower(); s = sum(w in t or len(w) > 2 and w[:-1] in t for w in ws)  # 끝 글자 하나(조사)는 달라도 같은 낱말로 본다
+            if s: hits.append((-s, -x["t"], i, f"[{time.strftime('%Y-%m-%d', time.localtime(x['t']))} {x['title'].replace(']', ' ').replace(chr(10), ' ')}] 물음: {' '.join(ms[i]['content'].split())[:size]} / 답: {' '.join(a.split())[:size]}"))
+    return "\n".join(h[3] for h in sorted(hits)[:knob("chat_parts", c)]) or "지난 대화에 없음"
 def tooldef(name, about, **args): return {"type": "function", "function": {"name": name, "description": about, "parameters": {"type": "object", "properties": {k: {"type": "integer" if k == "days" else "string", "description": v} for k, v in args.items()}, "required": list(args)}}}
 TOOLS = {"calc": (calc, "계산기", tooldef("calc", "숫자 계산을 정확히 한다. 덧셈, 뺄셈, 곱셈, 나눗셈, 퍼센트. 암산하지 말고 꼭 이것을 쓴다.", expression="계산식. 예: 23000*20+58000*4. 3개에 1200원일 때 7개 값은 1200/3*7")),
     "date_info": (date_info, "달력", tooldef("date_info", "어떤 날짜가 무슨 요일인지 알려 준다. 요일을 알고 싶은 바로 그 날짜를 넣는다.", date="요일을 알고 싶은 날짜. 예: 2027-01-08, 1월 8일, 오늘")),
     "date_add": (date_add, "달력", tooldef("date_add", '어떤 날짜에서 며칠 뒤(또는 며칠 전)가 몇 월 며칠 무슨 요일인지 알려 준다. "100일 뒤", "3주 전" 같은 물음에 쓴다.', date="기준 날짜. 예: 오늘 또는 2027-01-08", days="더할 날 수. 뒤면 양수, 전이면 음수. 예: 100")),
     "days_between": (days_between, "달력", tooldef("days_between", "두 날짜 사이가 며칠인지 센다.", start="시작 날짜. 예: 오늘", end="끝 날짜. 예: 2027-01-08")),
-    "search_docs": (search_docs, "자료 찾기", tooldef("search_docs", "사용자의 자료 폴더와 받아 둔 위키백과에서 관련 글을 찾아 준다. 사실, 규정, 일정, 사람, 지식을 물으면 지어내지 말고 꼭 이것으로 찾는다.", query="찾을 낱말들. 물음에 나온 말 그대로, 알고 싶은 것의 이름을 맨 앞에 적는다. 예: 환불 규정, 세종대왕 출생"))}
+    "search_docs": (search_docs, "자료 찾기", tooldef("search_docs", "사용자의 자료 폴더와 받아 둔 위키백과에서 관련 글을 찾아 준다. 사실, 규정, 일정, 사람, 지식을 물으면 지어내지 말고 꼭 이것으로 찾는다.", query="찾을 낱말들. 물음에 나온 말 그대로, 알고 싶은 것의 이름을 맨 앞에 적는다. 예: 환불 규정, 세종대왕 출생")),
+    "save_note": (keep_note, "메모", tooldef("save_note", "사용자가 기억해 달라고 한 것을 적어 둔다. 다음 대화에서도 쓸 수 있다.", text="적어 둘 내용을 한 문장으로. 예: 사용자의 생일은 3월 2일이다")),
+    "forget_note": (drop_note, "메모", tooldef("forget_note", "적어 둔 메모를 지운다.", text="지울 메모에 든 낱말. 예: 생일. 모두 지우려면 모두")),
+    "search_chats": (find_chats, "지난 대화", tooldef("search_chats", "사용자와 전에 나눈 대화에서 찾는다. 지난번에, 전에 말한 것을 물으면 이것으로 찾는다.", query="찾을 낱말들. 예: 식당 이름"))}
 USED = r"(?m)^\[(?:" + "|".join(dict.fromkeys(t[1] for t in TOOLS.values())) + r")\][^\n]*\n?"
 WRITES = r"써\s*줘|써\s*주|작성|지어|만들어|짜\s*줘|짜\s*주|번역|옮겨|영어로|일본어로|중국어로|한국어로"  # 새로 써 달라는 말
 MAKES = WRITES + r"|코드|함수|프로그램|파이썬|자바스크립트|python|javascript|html|css|sql|json"  # 새로 쓰는 일(코딩 이야기 포함)
 def hello(q):
     """인사뿐인 말이나 "넌 뭘 할 수 있어?" 같은 말인가. 이런 말에 도구를 내밀면 도구 이름을 늘어놓는다."""
-    q = str(q or "").strip().lower(); return bool(len(q) < 12 and re.search(r"^\W*(?:안녕|반가워|하이\b|hello\b|hi\b)", q) or len(q) < 40 and re.search(r"뭘\s*할\s*수|무엇을\s*할\s*수|뭐\s*할\s*수|(?:넌|너는|당신은)\s*(?:누구|뭐야|무엇)|자기\s*소개", q))
+    q = str(q or "").strip().lower(); return bool(len(q) < 12 and re.search(r"^\W*(?:안녕|반가워|하이\b|hello\b|hi\b)", q) or len(q) < 40 and re.search(r"뭘\s*할\s*수|무엇을\s*할\s*수|뭐\s*할\s*수|(?:넌|너는|당신은)\s*(?:누구|뭐야|무엇)|자기\s*소개|(?:넌|너는|너의|네가|니가|당신)[^\n]{0,12}(?:도구|기능)|도구[^\n]{0,12}(?:쓸\s*수|사용할\s*수|가지고|가진|갖고)|(?:쓸\s*수|사용할\s*수|가진)[^\n]{0,8}도구", q))
 KNOWS = r"누구|언제|어디|몇\s*년|어느\s*나라"  # 사실을 묻는 말. 코딩 낱말이 있어도 이렇게 물으면 자료를 찾는다(예: 파이썬을 만든 사람은 누구야?)
 WORKS = r"요약|간추|줄여|다듬|고쳐|바꿔\s*써|교정|맞춤법|분류|나눠|뽑아|추출|골라"  # 받은 글을 손보는 일
 SUMS = r"합계|총액|더하|더한|빼|곱|나누기|나누면|나눈|평균|퍼센트|할인|계산|\d\s*[-+*/×÷xX]\s*\d"  # 셈하라는 말
@@ -1522,23 +1607,25 @@ def ahead(q):
         except ValueError: continue
         if x not in out: out.append(x)
     return ", ".join(out[:4])
-def offer(q):
+def offer(q, who=None):
     """물음을 보고 내밀 도구를 고른다. 늘 다 내밀면 요약·분류·글 다듬기에도 자료를 찾느라 느려지고 답이 틀어진다(12판).
     받은 글을 손보는 일에는 자료 찾기와 달력을 내밀지 않고, 셈은 시킨 말에 셈하라는 뜻이 있을 때만, 자료 찾기는 짧게 묻는 말에만 내민다."""
     q = str(q or "").strip(); has = given(q); head = re.split(r"\n\s*\n|[:：]\s+", q, 1)[0] if has else q; low = (head if len(head) >= 8 else q).lower()
     big = has and len(q) > 200; names = ["calc"] if re.search(r"\d", q) and (re.search(SUMS, low) or not big and re.search(ASKS, low)) else []
     if re.search(WHENS, low) and not (big or re.search(MAKES, low) or has and re.search(WORKS, low)): names += ["date_info", "date_add", "days_between"]  # 긴 글을 받았으면 날짜는 그 글에서 읽는다. 해 없는 날짜는 머리말에서 미리 풀어 준다(ahead)
-    if not has and not re.search(WRITES, low) and (not re.search(MAKES, low) or re.search(KNOWS, low)) and not hello(q): names.append("search_docs")
+    if not has and not re.search(WRITES, low) and (not re.search(MAKES, low) or re.search(KNOWS, low)) and not hello(q) and not re.search(PICKS, low): names.append("search_docs")
+    if not has and not hello(q) and account(who) and re.search(PASTS, low): names = [x for x in names if x != "search_docs"] + ["search_chats"]  # 전에 나눈 대화를 물으면 자료 대신 그 계정의 지난 대화에서 찾는다
     return names
 def use_tool(name, args, c=None, ask=""):
     """두뇌가 부른 도구를 돌려 (두뇌에게 줄 결과, 화면에 보일 한 줄)을 돌려준다. ask는 사용자의 물음: 두뇌가 적은 낱말로 자료를 못 찾으면 물음 그대로 한 번 더 찾는다(두뇌가 낱말을 영어로 바꿔 적을 때가 있다)."""
     if name not in TOOLS: return "없는 도구", ""
     f, label, _ = TOOLS[name]
-    try: a = json.loads(args or "{}"); out = f(**a, **({"c": c} if name == "search_docs" else {}))
+    try: a = json.loads(args or "{}"); out = f(**a, **({"c": c} if name in ("search_docs", "search_chats", "save_note", "forget_note") else {}))
     except ValueError as e: a, out = {}, str(e) if str(e).startswith("날짜") else "도구에 준 값을 읽지 못함"
     except Exception as e: a, out = {}, f"도구를 쓰지 못함: {type(e).__name__}"
     if name == "search_docs" and out == "자료에 없음" and ask and ask != a.get("query"): out = search_docs(ask, c)
-    seen = f"{a.get('expression')} = {out}" if name == "calc" and "expression" in a else ", ".join(dict.fromkeys(re.findall(r"^\[([^\]]+)\]", out, re.M))) or out if name == "search_docs" else out
+    if name == "search_chats" and out == "지난 대화에 없음" and ask and ask != a.get("query"): out = find_chats(ask, c)
+    seen = f"{a.get('expression')} = {out}" if name == "calc" and "expression" in a else ", ".join(dict.fromkeys(re.findall(r"^\[([^\]]+)\]", out, re.M))) or out if name in ("search_docs", "search_chats") else out
     return out, f"[{label}] {seen}\n"
 def deltas(body):
     rq = urllib.request.Request(URL + "/chat/completions", json.dumps(body).encode(), head())
@@ -1546,16 +1633,26 @@ def deltas(body):
         for l in r:
             l = l.decode().strip()
             if l.startswith("data: {"): yield (json.loads(l[6:]).get("choices") or [{}])[0].get("delta") or {}
-def talk(messages, out=False):
-    """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다. out은 바깥 문으로 온 물음: 자료 폴더는 찾지 않는다."""
-    model, c, n, turns, got = brain(chat=True), {**load(CONF, {}), "_out": bool(out)}, 0, 0, {}; cap = knob("tool_rounds", c)
-    q = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), ""); names = offer(q); tools = [TOOLS[x][2] for x in names]; days = ahead(q)
+def talk(messages, out=False, who=None, chat=None):
+    """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다. out은 바깥 문으로 온 물음: 자료 폴더는 찾지 않는다. who는 그 물음의 계정, chat은 그 대화 번호(메모와 지난 대화 찾기에 쓴다. 이 PC의 대화는 local)."""
+    model, c, n, turns, got = brain(chat=True), {**load(CONF, {}), "_out": bool(out), "_who": who if out else "local", "_chat": chat}, 0, 0, {}; cap = knob("tool_rounds", c)
+    q = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), ""); said = slang(q) if len(str(q)) <= 300 else []; kind = memo_kind(q) if kept_file(c["_who"]) else ""; names = {"save": ["save_note"], "drop": ["forget_note"]}.get(kind) or ([] if kind == "ask" else offer(unslang(q, said), c["_who"])); tools = [TOOLS[x][2] for x in names]; days = ahead(q)
+    mine = kept_pick(c["_who"], q, True) if kind == "ask" else kept_pick(c["_who"], q) if not kind and not given(q) and not hello(q) else []  # 기억해 달라고 한 것은 도구 없이 머리말로 알려 준다(작은 두뇌가 가장 덜 틀리는 길)
+    kit = "계산기, 달력, 자료 찾기, 메모" + (", 지난 대화 찾기" if account(c["_who"]) else "")
     past = [{**m, "content": re.sub(USED, "", str(m.get("content") or ""))} if m.get("role") == "assistant" else m for m in messages[-6:]]  # 화면에 보인 '쓴 도구' 줄은 빼고 넘긴다. 두면 두뇌가 도구를 쓰지 않고 그 줄을 흉내 낸다
+    if len(said) == 1 and said[0][1].endswith("추천") and len(re.sub(r"\s", "", re.sub(re.escape(said[0][0]), "", str(q), flags=re.I))) < 2 and past and past[-1].get("role") == "user": past[-1] = {**past[-1], "content": said[0][1] + "해 줘"}  # "점메추"처럼 줄임말만 달랑 적으면 뜻만 설명하고 만다. 두뇌에는 풀어 쓴 부탁으로 넘긴다
     rule = f"한국어로 짧고 분명하게 답한다. 다른 언어로 써 달라는 글은 그 언어로 쓴다. 모르면 모른다고 한다. 오늘은 {dated(datetime.date.today())}이다. 해를 말하지 않은 날짜는 오늘 뒤에 처음 오는 그 날짜로 본다." + (f" 앞으로 오는 날이라면 {days}이다." if days else "")
     if "calc" in names or "date_info" in names: rule += " 계산과 날짜는 도구로 확인하고 도구 결과를 그대로 믿는다."
     if "search_docs" in names: rule += " 사실, 규정, 일정, 사람처럼 자료에 있을 만한 것을 물으면 자료 찾기 도구로 찾아 자료에 있는 사실로 답하고, 자료에 없으면 모른다고 한다. 인사나 설명처럼 도구가 필요 없는 말에는 도구 이름을 꺼내지 말고 바로 답한다."
-    if not names: rule += " 사용자가 준 글과 시킨 일만 보고 바로 답한다."
-    if hello(q): rule += " 네 이름은 '" + (((door_conf() or {}).get("name") or "SVR") if out else "SVR") + "'이고, 인터넷 없이 이 컴퓨터에서 도는 AI 도우미다. 대화, 계산, 날짜 셈, 넣어 둔 자료와 위키백과에서 찾기, 요약, 번역, 간단한 코딩을 도울 수 있다. 한자는 쓰지 않는다."
+    if not names and kind != "ask": rule += " 사용자가 준 글과 시킨 일만 보고 바로 답한다."
+    if kind == "save": rule += " 사용자가 기억해 달라고 한 내용을 메모 도구에 한 문장으로 적고, 적어 두었다고 짧게 답한다."
+    if kind == "drop": rule += " 지워 달라는 메모를 메모 지우기 도구로 지우고, 그 결과를 짧게 답한다."
+    if "search_chats" in names: rule += " 전에 나눈 대화에 대해 물으면 지난 대화 찾기 도구로 찾아 그 내용으로 답하고, 없으면 찾지 못했다고 한다."
+    if mine: rule += " 사용자가 전에 기억해 달라고 한 것" + ("" if kind == "ask" else "(물음과 상관있을 때만 쓴다)") + ": " + " / ".join(mine) + "."
+    elif kind == "ask": rule += " 사용자가 기억해 달라고 한 것은 아직 없다."
+    if said: rule += " 줄임말 풀이: " + ", ".join(f"'{k}'는 '{v}'" for k, v in said) + "(이)라는 뜻이다. 그 뜻을 설명하지 말고, 그 뜻으로 알아듣고 바로 답한다(추천해 달라는 말이면 되묻지 말고 몇 가지를 추천한다)."
+    if "도구" in str(q) and not hello(q): rule += f" 네가 쓰는 도구를 묻는 것이면 {kit}라고 답한다."
+    if hello(q): rule += " 네 이름은 '" + (((door_conf() or {}).get("name") or "SVR") if out else "SVR") + "'이고, 인터넷 없이 이 컴퓨터에서 도는 AI 도우미다. 대화, 계산, 날짜 셈, 넣어 둔 자료와 위키백과에서 찾기, 요약, 번역, 간단한 코딩, 기억해 달라는 것 적어 두기" + (", 지난 대화에서 찾기" if account(c["_who"]) else "") + f"를 도울 수 있다. 네가 쓰는 도구는 {kit}다. 한자는 쓰지 않는다."
     ms = [{"role": "system", "content": rule}] + past
     while True:
         body = {"model": model, "stream": True, "reasoning_effort": "none", "max_tokens": 800, "temperature": .1, "top_k": 50, "repeat_penalty": 1.1, "messages": ms}
@@ -1573,7 +1670,10 @@ def talk(messages, out=False):
         except urllib.error.HTTPError as e:  # 도구를 모르는 두뇌(Ollama의 일부 모델)면 도구 없이 답한다
             if e.code != 400 or "tools" not in body or turns: raise
             tools = []; continue
-        if not calls: return
+        if not calls:
+            if kind == "save" and not any(k[0] == "save_note" for k in got):  # 두뇌가 적는 도구를 부르지 않고 말로만 답했으면 여기서 적어 둔다
+                yield ("" if not text or text.endswith("\n") else "\n") + use_tool("save_note", json.dumps({"text": memo_text(q, messages)}), c)[1]
+            return
         turns += 1; tc = [{"id": k["id"] or f"c{turns}_{i}", "type": "function", "function": {"name": k["name"], "arguments": k["args"] or "{}"}} for i, k in sorted(calls.items())]
         ms.append({"role": "assistant", "content": text.split("\x00")[-1], "tool_calls": tc})
         if text and not text.endswith("\n"): yield "\n"
@@ -1762,8 +1862,9 @@ class Server(ThreadingHTTPServer):
 # 로그인은 로그아웃할 때까지 이어지고(세션), 대화는 계정마다 이 PC에 적어 둔다. 관리자는 설정의 door.admin에 적은 구글 계정 하나다.
 DOORLOCK, DOORTURN, DOOR = threading.Lock(), threading.Lock(), {"n": 0, "srv": None, "p": None, "t": 0, "said": "", "keys": {}, "keys_t": 0}
 DOORUSERS, DOORSESS, DOORCHATS, DOORLEARN = HOME / "door-users.json", HOME / "door-sessions.json", HOME / "door-chats", HOME / "door-learn.jsonl"
-DOORSET = {"port": 8766, "wait": 3, "chars": 2000, "tick": 20, "mem_wait": 300, "chats": 200, "turns": 200, "title": 30, "devices": 20, "cookie": 400, "where": ("이 서비스가 돌아가는 컴퓨터에", "이 서비스가 돌아가는 컴퓨터와 클라우드(Cloudflare)에")}  # 문 번호, 줄 설 수 있는 물음 수, 물음 하나의 글자 수, 기다리는 동안 빈 글자를 보내는 틈(초), 메모리가 비기를 기다리는 시간(초), 한 계정의 대화 수, 한 대화에 남기는 물음 수, 대화 제목 글자 수, 한 계정이 로그인해 둘 수 있는 기기 수, 로그인 쿠키의 날 수(브라우저가 허락하는 가장 긴 날. 쓸 때마다 다시 늘린다)
+DOORSET = {"port": 8766, "wait": 3, "chars": 2000, "tick": 20, "mem_wait": 300, "chats": 200, "turns": 200, "title": 30, "devices": 20, "cookie": 400, "auto": 5, "where": ("이 서비스가 돌아가는 컴퓨터에", "이 서비스가 돌아가는 컴퓨터와 클라우드(Cloudflare)에")}  # 문 번호, 줄 설 수 있는 물음 수, 물음 하나의 글자 수, 기다리는 동안 빈 글자를 보내는 틈(초), 메모리가 비기를 기다리는 시간(초), 한 계정의 대화 수, 한 대화에 남기는 물음 수, 대화 제목 글자 수, 한 계정이 로그인해 둘 수 있는 기기 수, 로그인 쿠키의 날 수(브라우저가 허락하는 가장 긴 날. 쓸 때마다 다시 늘린다), 승인 없이 바로 쓰는 계정 수(관리자를 넣어 센다)
 HOSTPAT = r"[a-z0-9]([a-z0-9.-]{0,250}[a-z0-9])?"
+FAVICON = '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><rect x=".75" y=".75" width="46.5" height="46.5" rx="10.5" fill="#ffffff" stroke="#d9d9d9" stroke-width="1.5"/><text x="24" y="34" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="28" font-weight="700" fill="#000000">R</text></svg>'  # 브라우저 탭에 뜨는 그림: 흰 바탕에 R
 def door_conf(c=None):
     """바깥 문 설정. 꺼져 있으면 None. 꼴이 맞지 않는 값은 빈 것으로 본다. host에는 주소를 여럿(빈칸이나 쉼표로 나눠) 적을 수 있고 첫 주소가 대표다."""
     d = (load(CONF, {}) if c is None else c).get("door")
@@ -1771,7 +1872,10 @@ def door_conf(c=None):
     p = d.get("port"); ok = lambda k, pat: d[k] if isinstance(d.get(k), str) and re.fullmatch(pat, d[k]) else ""
     hs = [h for h in re.split(r"[\s,]+", d["host"].strip()) if h] if isinstance(d.get("host"), str) else []; hs = hs if 0 < len(hs) <= 4 and all(re.fullmatch(HOSTPAT, h) for h in hs) else []
     return {"port": p if type(p) is int and 1024 < p < 65536 else DOORSET["port"], "host": hs[0] if hs else "", "hosts": hs, "origin": ok("origin", "https://" + HOSTPAT), "tunnel": ok("tunnel", r"[A-Za-z0-9_-]{1,64}"),
-            "google": ok("google", r"[0-9a-z-]{10,120}\.apps\.googleusercontent\.com"), "name": ok("name", r"[^<>&\"'\\%\x00-\x1f]{1,30}") or "SVR", "admin": ok("admin", r"[^@\s<>\"'\\]{1,64}@[A-Za-z0-9.-]{1,200}").lower()}
+            "google": ok("google", r"[0-9a-z-]{10,120}\.apps\.googleusercontent\.com"), "name": ok("name", r"[^<>&\"'\\%\x00-\x1f]{1,30}") or "SVR", "admin": ok("admin", r"[^@\s<>\"'\\]{1,64}@[A-Za-z0-9.-]{1,200}").lower(), "theme": "light" if d.get("theme") == "light" else "dark"}
+def door_page(html, c):
+    """화면에 이름과 화면 색(관리자 페이지에서 고른 다크·라이트)을 넣는다."""
+    return html.replace("%NAME%", c["name"]).replace("%THEME%", c["theme"]).replace("%TBG%", "#faf9f5" if c["theme"] == "light" else "#262624")
 def b64u(s): return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 def google_keys(fresh=False):
     """구글이 신분 토큰에 서명할 때 쓰는 공개 열쇠들. 한 시간에 한 번만 받아 온다."""
@@ -1803,10 +1907,12 @@ def door_who(tok):
     if not isinstance(u, dict): return None
     boss = door_boss(u); return {**u, "sub": s["sub"], "admin": boss, "ok": True if boss else u.get("ok")}
 def door_login(c):
-    """구글이 확인해 준 사람을 계정 목록에 올리고(처음이면 승인을 기다린다) 새 세션 표를 돌려준다. 표 자체는 적어 두지 않고 풀 수 없게 바꾼 값만 둔다."""
+    """구글이 확인해 준 사람을 계정 목록에 올리고(정한 수까지는 바로 승인하고 그 뒤로는 승인을 기다린다) 새 세션 표를 돌려준다. 표 자체는 적어 두지 않고 풀 수 없게 바꾼 값만 둔다."""
     with DOORLOCK:
         us = load(DOORUSERS, {}); sub = str(c["sub"]); u = us[sub] if isinstance(us.get(sub), dict) else {"ok": None, "t": time.strftime("%Y-%m-%d %H:%M")}
-        u.update(email=str(c.get("email") or "")[:200], name=str(c.get("name") or "")[:60]); us[sub] = u; store(DOORUSERS, us)
+        u.update(email=str(c.get("email") or "")[:200], name=str(c.get("name") or "")[:60])
+        if u.get("ok") is None and not door_boss(u) and sum(1 for k, x in us.items() if k != sub and isinstance(x, dict) and not door_boss(x)) < DOORSET["auto"] - 1: u["ok"] = True  # 관리자를 넣어 auto명까지는 승인 없이 바로 쓴다(관리자 자리 하나는 늘 남겨 둔다. 막은 계정도 자리를 차지한다). 그다음 계정부터 승인을 기다린다
+        us[sub] = u; store(DOORUSERS, us)
         tok = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("="); ss = load(DOORSESS, {}); ss[hashlib.sha256(tok.encode()).hexdigest()] = {"sub": sub, "t": time.time()}
         for k in sorted((k for k, v in ss.items() if v.get("sub") == sub), key=lambda k: ss[k].get("t", 0))[:-DOORSET["devices"]]: del ss[k]
         store(DOORSESS, ss); return tok
@@ -1849,22 +1955,22 @@ def chat_learn():
     patient(lambda: DOORLEARN.write_text("".join(x + "\n" for x in out), encoding="utf-8")); return len(out)
 def door_info():
     c = door_conf(); p = DOOR["p"]
-    return {"on": bool(c), "host": (c or {}).get("host", ""), "port": (c or {}).get("port", 0), "name": (c or {}).get("name", ""), "login": bool((c or {}).get("google")), "admin": bool((c or {}).get("admin")), "open": DOOR["srv"] is not None, "tunnel": bool(p and p.poll() is None), "wait": DOOR["n"], "users": door_users()}
+    return {"on": bool(c), "host": (c or {}).get("host", ""), "port": (c or {}).get("port", 0), "name": (c or {}).get("name", ""), "login": bool((c or {}).get("google")), "admin": bool((c or {}).get("admin")), "theme": (c or {}).get("theme", "dark"), "open": DOOR["srv"] is not None, "tunnel": bool(p and p.poll() is None), "wait": DOOR["n"], "users": door_users()}
 def door_switch(on=None, reset=False, **k):
     """이 PC의 버튼 화면에서만 부른다: 문을 켜고 끄고, 주소·이름·구글 클라이언트 ID·관리자를 적고, 계정을 승인하거나(approve) 막고(block), 모두 로그아웃시킨다(reset)."""
     with DOORLOCK:
         c = load(CONF, {}); d = dict(c["door"]) if isinstance(c.get("door"), dict) else {}
         if on is not None: d["on"] = bool(on)
-        d.update({x: k[x].strip() for x in ("host", "origin", "tunnel", "google", "name", "admin") if isinstance(k.get(x), str)})
+        d.update({x: k[x].strip() for x in ("host", "origin", "tunnel", "google", "name", "admin", "theme") if isinstance(k.get(x), str)})
         if type(k.get("port")) is int: d["port"] = k["port"]
         setconf(door=d)
         if reset: store(DOORSESS, {})
     for x, ok in (("approve", True), ("block", False)):
         if isinstance(k.get(x), str): door_user(k[x], ok)
     return door_info()
-OUTPAGE = r"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>%NAME%</title><meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content"><meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="light dark"><style>
-:root{color-scheme:light dark;--bg:#faf9f5;--side:#f0eee6;--tx:#1f1e1d;--dim:#73726c;--line:#e0ddd1;--box:#fff;--hi:#e8e6dc;--ac:#c96442;--bad:#b53333;--ok:#3c7a4a;--sh:0 4px 20px rgba(0,0,0,.07)}
-@media(prefers-color-scheme:dark){:root{--bg:#262624;--side:#1f1e1d;--tx:#f0eee6;--dim:#a6a39a;--line:#3f3e3a;--box:#30302e;--hi:#3a3936;--ac:#d97757;--bad:#f08a7c;--ok:#7fc494;--sh:0 4px 20px rgba(0,0,0,.25)}}
+OUTPAGE = r"""<!DOCTYPE html><html lang="ko" class="%THEME%"><head><meta charset="utf-8"><title>%NAME%</title><meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content"><meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="%THEME%"><meta name="theme-color" content="%TBG%"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><style>
+:root{color-scheme:dark;--bg:#262624;--side:#1f1e1d;--tx:#f0eee6;--dim:#a6a39a;--line:#3f3e3a;--box:#30302e;--hi:#3a3936;--ac:#d97757;--bad:#f08a7c;--ok:#7fc494;--sh:0 4px 20px rgba(0,0,0,.25)}
+:root.light{color-scheme:light;--bg:#faf9f5;--side:#f0eee6;--tx:#1f1e1d;--dim:#73726c;--line:#e0ddd1;--box:#fff;--hi:#e8e6dc;--ac:#c96442;--bad:#b53333;--ok:#3c7a4a;--sh:0 4px 20px rgba(0,0,0,.07)}
 *{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg)}
 body{display:flex;color:var(--tx);font:16px/1.65 system-ui,-apple-system,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif}
 h1,#hello,#gh,.a em{font-family:ui-serif,Georgia,Cambria,"Times New Roman",Times,serif}.hide{display:none!important}
@@ -1911,9 +2017,10 @@ function add(c,t){const r=document.createElement('div'),e=document.createElement
 function grow(){const q=$('q');q.style.height='auto';q.style.height=Math.min(q.scrollHeight,200)+'px';fit()}
 function side(on){$('side').classList.toggle('open',on);show('shade',on)}
 async function st(){let s;try{s=await(await fetch('/s')).json()}catch(e){$('ok').textContent='● 닿지 않음';$('ok').className='bad';$('st').textContent=NAME+'에 닿지 않습니다. 서비스가 돌아가는 컴퓨터가 꺼져 있을 수 있어요.';return}
+ if(s.theme)document.documentElement.className=s.theme;
  $('ver').textContent='ver 0.'+s.svr;$('ok').textContent='● 연결됨';$('ok').className='';$('st').textContent=s.busy?'연습 중이라 답이 늦을 수 있어요':'';$('info').textContent=s.wait&&!busy?'앞선 물음 '+s.wait+'개':'';
  const u=s.user,was=!!me&&me.ok===true,on=!!u&&u.ok===true;me=u;show('gate',!on);show('chat',on);show('side',on);show('menu',on);show('gl',!u&&s.login);show('out2',!!u&&!on);
- $('gm').textContent=on?'':!u?(s.login?'Google 계정으로 로그인해 주세요. 처음 로그인하면 관리자의 승인을 기다립니다.':'아직 로그인이 준비되지 않았습니다.'):u.ok===false?u.email+' 계정은 사용할 수 없습니다.':u.email+' 계정으로 로그인했습니다. 관리자의 승인을 기다리는 중입니다. 승인되면 이 화면이 저절로 바뀝니다.';
+ $('gm').textContent=on?'':!u?(s.login?'Google 계정으로 로그인해 주세요. 관리자의 승인이 필요할 수 있습니다.':'아직 로그인이 준비되지 않았습니다.'):u.ok===false?u.email+' 계정은 사용할 수 없습니다.':u.email+' 계정으로 로그인했습니다. 관리자의 승인을 기다리는 중입니다. 승인되면 이 화면이 저절로 바뀝니다.';
  if(on){$('me').textContent=u.name||u.email;$('me').title=u.email;$('av').textContent=(u.name||u.email||'?').slice(0,1).toUpperCase();show('adm',!!u.admin);$('adm').textContent='관리'+(u.pending?' · 승인 대기 '+u.pending+'명':'');salute();if(!was)lists()}else side(false)}
 async function lists(){try{const r=await fetch('/chats');if(!r.ok)return;chats=await r.json()}catch(e){return}draw()}
 function draw(){const l=$('list');l.textContent='';for(const c of chats){const d=document.createElement('div'),a=document.createElement('button'),x=document.createElement('button');d.className='c'+(c.id===cid?' on':'');a.className='t';a.textContent=c.title||'(제목 없음)';a.onclick=()=>openChat(c.id);x.className='x';x.textContent='✕';x.title='이 대화 지우기';
@@ -1937,9 +2044,9 @@ async function boot(){const h=location.hash;if(h.includes('id_token=')||h.includ
 $('go').onclick=e=>{e.preventDefault();busy?ctl&&ctl.abort():ask()};$('new').onclick=fresh;$('out').onclick=$('out2').onclick=out;$('menu').onclick=()=>side(true);$('shade').onclick=()=>side(false);
 $('q').onkeydown=e=>{sh=e.shiftKey};$('q').addEventListener('beforeinput',e=>{if(e.inputType==='insertLineBreak'&&!sh){e.preventDefault();ask()}});$('q').oninput=e=>{if(e.inputType==='insertLineBreak'&&!sh&&!$('q').value.trim())$('q').value='';grow()};hi();salute();boot();
 </script></body></html>"""
-ADMINPAGE = r"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>%NAME% 관리</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="light dark"><style>
-:root{color-scheme:light dark;--bg:#faf9f5;--tx:#1f1e1d;--dim:#73726c;--line:#e0ddd1;--box:#fff;--ac:#c96442;--bad:#b53333;--ok:#3c7a4a}
-@media(prefers-color-scheme:dark){:root{--bg:#262624;--tx:#f0eee6;--dim:#a6a39a;--line:#3f3e3a;--box:#30302e;--ac:#d97757;--bad:#f08a7c;--ok:#7fc494}}
+ADMINPAGE = r"""<!DOCTYPE html><html lang="ko" class="%THEME%"><head><meta charset="utf-8"><title>%NAME% 관리</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="%THEME%"><meta name="theme-color" content="%TBG%"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><style>
+:root{color-scheme:dark;--bg:#262624;--tx:#f0eee6;--dim:#a6a39a;--line:#3f3e3a;--box:#30302e;--ac:#d97757;--bad:#f08a7c;--ok:#7fc494}
+:root.light{color-scheme:light;--bg:#faf9f5;--tx:#1f1e1d;--dim:#73726c;--line:#e0ddd1;--box:#fff;--ac:#c96442;--bad:#b53333;--ok:#3c7a4a}
 *{box-sizing:border-box}html,body{margin:0;background:var(--bg)}
 body{color:var(--tx);font:16px/1.65 system-ui,-apple-system,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif}
 #col{max-width:780px;margin:0 auto;padding:0 16px 40px}header{display:flex;align-items:baseline;gap:10px;padding:18px 0 14px}h1{margin:0;font:500 22px/1.3 ui-serif,Georgia,Cambria,"Times New Roman",Times,serif;white-space:nowrap}header span{font-size:13px;color:var(--dim)}header a{margin-left:auto;font-size:13.5px;color:var(--dim)}
@@ -1948,7 +2055,7 @@ h2{margin:22px 0 2px;font-size:15px;font-weight:600}#st,#pst{padding:0 0 4px;fon
 .who{flex:1;min-width:200px}.who b{display:block;font-weight:600}.who span{display:block;font-size:13px;color:var(--dim);word-break:break-all}
 .tag{font-size:12.5px;color:var(--dim);white-space:nowrap}.wait .tag{color:var(--ac)}.yes .tag{color:var(--ok)}.no .tag{color:var(--bad)}
 button{font:inherit;font-size:13.5px;font-weight:600;color:var(--bg);background:var(--tx);border:1px solid var(--tx);border-radius:9px;padding:6px 14px;cursor:pointer}button.ghost{background:none;color:var(--dim);border-color:var(--line);font-weight:400}button:focus-visible,a:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
-</style></head><body><div id="col"><header><h1>%NAME%</h1><span>관리</span><a href="/">← 대화로</a></header><h2>계정</h2><div id="st">불러오는 중…</div><div id="list"></div><h2>기록을 보내는 PC</h2><div id="pst">불러오는 중…</div><div id="pcs"></div></div>
+</style></head><body><div id="col"><header><h1>%NAME%</h1><span>관리</span><a href="/">← 대화로</a></header><h2>계정</h2><div id="st">불러오는 중…</div><div id="list"></div><h2>기록을 보내는 PC</h2><div id="pst">불러오는 중…</div><div id="pcs"></div><h2>화면 모드</h2><div class="u"><div class="who"><b>화면 색</b><span>대화 화면과 관리 화면, 모든 사용자에게 적용됩니다.</span></div><button id="td">다크</button><button id="tl">라이트</button></div></div>
 <script>
 const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 async function set(id,ok){try{await fetch('/admin/set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,ok})})}catch(e){}load()}
@@ -1965,6 +2072,9 @@ async function pclist(){let r;try{const x=await fetch('/admin/devices');if(!x.ok
   e.append(w,el('span','tag',d.boss?'중심 PC':d.ok===null?'승인 대기':d.ok?'승인됨':'막음'));
   if(!d.boss){if(d.ok!==true){const b=el('button','','승인');b.onclick=()=>pcset(d.id,true);e.append(b)}if(d.ok!==false){const b=el('button','ghost',d.ok===null?'거절':'막기');b.onclick=()=>pcset(d.id,false);e.append(b)}}
   l.append(e)}}
+function tdraw(m){$('td').className=m=='dark'?'':'ghost';$('tl').className=m=='light'?'':'ghost';document.documentElement.className=m}
+async function theme(m){try{const r=await fetch('/admin/theme',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:m})});if((await r.json()).ok)tdraw(m)}catch(e){}}
+$('td').onclick=()=>theme('dark');$('tl').onclick=()=>theme('light');tdraw('%THEME%');
 load();pclist();setInterval(load,15000);setInterval(pclist,60000);
 </script></body></html>"""
 class Door(BaseHTTPRequestHandler):
@@ -1994,7 +2104,7 @@ class Door(BaseHTTPRequestHandler):
         hs = [("Content-Type", kind + "; charset=utf-8"), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer"), ("X-Robots-Tag", "noindex, nofollow")] + list(more)
         if n is not None: hs.append(("Content-Length", str(n)))
         if o and o == self.conf()["origin"]: hs += [("Access-Control-Allow-Origin", o), ("Vary", "Origin"), ("Access-Control-Expose-Headers", "X-Chat")]
-        if kind == "text/html": hs.append(("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'"))
+        if kind == "text/html": hs.append(("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'"))
         for k, v in hs: self.send_header(k, v)
         self.end_headers()
     def send(self, body, kind="application/json", code=200, more=()):
@@ -2012,17 +2122,18 @@ class Door(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.mine(): return self.send({}, code=403)
         c = self.conf(); path, _, q = self.path.partition("?")
-        if path == "/": return self.send(OUTPAGE.replace("%NAME%", c["name"]).replace("%WHERE%", DOORSET["where"][bool(cloud_conf())]), "text/html")
+        if path == "/": return self.send(door_page(OUTPAGE, c).replace("%WHERE%", DOORSET["where"][bool(cloud_conf())]), "text/html")
+        if path == "/favicon.svg": return self.send(FAVICON, "image/svg+xml")
         if path == "/s":
             u = self.who(); me = {"name": u.get("name", ""), "email": u.get("email", ""), "ok": u.get("ok"), "admin": u["admin"]} if u else None
             if u and u["admin"]: me["pending"] = sum(1 for x in door_users() if x["ok"] is None and not x["admin"])
-            return self.send({"svr": VERSION, "name": c["name"], "login": bool(c["google"]), "wait": DOOR["n"], "busy": running(), "user": me})
+            return self.send({"svr": VERSION, "name": c["name"], "login": bool(c["google"]), "wait": DOOR["n"], "busy": running(), "theme": c["theme"], "user": me})
         if path == "/login":  # 구글 로그인 화면으로 보낸다. 돌아올 때 이 브라우저가 맞는지 보려고 state와 nonce를 쿠키에 잠깐 둔다
             if not c["google"]: return self.send({}, code=404)
             st, no = os.urandom(16).hex(), os.urandom(16).hex(); back = ("http://" if self.local() else "https://") + self.headers.get("Host") + "/"
             return self.go("https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({"client_id": c["google"], "redirect_uri": back, "response_type": "id_token", "scope": "openid email profile", "nonce": no, "state": st, "prompt": "select_account"}), [self.bake("svr_n", f"{st}.{no}", 600)])
         if path in ("/admin", "/admin/"):  # 관리자 페이지. 관리자 계정으로 로그인한 사람에게만 보인다
-            u = self.who(); return self.send(ADMINPAGE.replace("%NAME%", c["name"]), "text/html") if u and u["admin"] and path == "/admin/" else self.go("/admin/" if u and u["admin"] else "/")
+            u = self.who(); return self.send(door_page(ADMINPAGE, c), "text/html") if u and u["admin"] and path == "/admin/" else self.go("/admin/" if u and u["admin"] else "/")
         if path == "/admin/users":
             u = self.who(); return self.send(door_users()) if u and u["admin"] else self.send({}, code=403)
         if path == "/admin/devices":  # 기록을 클라우드로 보내는 PC들(중심 PC의 관리자만 보고 승인한다)
@@ -2052,13 +2163,17 @@ class Door(BaseHTTPRequestHandler):
             if not cl: return self.send({"ok": False, "msg": "구글 로그인을 확인하지 못했습니다. 다시 해 주세요."}, code=401, more=[gone])
             return self.send({"ok": True}, more=[gone, self.bake("svr_s", door_login(cl), DOORSET["cookie"] * 86400)])
         if self.path == "/out": door_logout(self.cookie("svr_s")); return self.send({"ok": True}, more=[self.bake("svr_s", "", 0)])
-        if self.path not in ("/ask", "/del", "/admin/set", "/admin/dev"): return self.send({}, code=404)
+        if self.path not in ("/ask", "/del", "/admin/set", "/admin/dev", "/admin/theme"): return self.send({}, code=404)
         u = self.who()
         if not u: return self.send({"ok": False, "msg": "로그인해 주세요."}, code=401)
         if self.path == "/admin/set":  # 관리자만: 계정을 승인하거나 막는다. 관리자 자신은 바꾸지 않는다
             if not u["admin"]: return self.send({}, code=403)
             ok = isinstance(d.get("ok"), bool) and isinstance(d.get("id"), str) and re.fullmatch(r"[0-9]{5,40}", d["id"]) and d["id"] != u["sub"]
             return self.send({"ok": bool(ok and door_user(d["id"], d["ok"]))})
+        if self.path == "/admin/theme":  # 관리자만: 화면 색(다크·라이트)을 고른다. 모든 사용자의 화면에 적용된다
+            if not u["admin"]: return self.send({}, code=403)
+            if d.get("mode") not in ("dark", "light"): return self.send({"ok": False}, code=400)
+            door_switch(theme=d["mode"]); return self.send({"ok": True, "theme": d["mode"]})
         if self.path == "/admin/dev":  # 관리자만: 기록을 보내려는 PC를 승인하거나 막는다
             if not u["admin"]: return self.send({}, code=403)
             try: return self.send({"ok": bool(cloud_conf()) and cloud_approve(d.get("id"), d.get("ok"))})
@@ -2096,7 +2211,7 @@ class Door(BaseHTTPRequestHandler):
                 with DOORTURN:  # 한 번에 하나씩 답한다. 나머지는 줄을 선다
                     if dead.is_set(): raise ConnectionAbortedError
                     turn.append(engine_on() and not warm())  # 두뇌가 꺼져 있었으면 켜지는 동안 그렇게 알린다
-                    for x in talk(ms, out=True): got.append(x); put(x.encode())
+                    for x in talk(ms, out=True, who=u["sub"], chat=cid): got.append(x); put(x.encode())
             finally:  # 화면이 닫혀 연결이 끊겨도, 그때까지 받은 답은 대화에 남긴다
                 a = "".join(got).rpartition("\x00")[2].strip()
                 if a: chat_add(u["sub"], cid, q, a)

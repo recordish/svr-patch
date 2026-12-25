@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 41  # 패치를 낼 때마다 1씩 올린다
+VERSION = 42  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1736,7 +1736,7 @@ USED = r"(?m)^\[(?:" + "|".join(dict.fromkeys(t[1] for t in TOOLS.values())) + r
 WRITES = r"써\s*줘|써\s*주|써\s*줄|작성|지어|만들어|짜\s*줘|짜\s*주|번역|옮겨|영어로|일본어로|중국어로|한국어로"  # 새로 써 달라는 말
 MAKES = WRITES + r"|코드|함수|프로그램|파이썬|자바스크립트|python|javascript|html|css|sql|json"  # 새로 쓰는 일(코딩 이야기 포함)
 HOWMADE = r"(?:어떻게|어떡해|뭘로|뭐로|무엇으로|무얼로|어디서|어디에서|누가|언제|왜|집에서)[^\n]{0,12}(?:만들어|지어)(?!\s*(?:줘|주|달|봐\s*줘|드려|내\s*줘))|만들어\s*(?:먹는|쓰는|지는|지나|져|진|졌)"  # 만드는 법이나 만들어지는 까닭을 묻는 말: 만들어 달라는 부탁이 아니다(29판)
-DIGITAL = r"코드|함수|프로그램|파이썬|자바스크립트|python|javascript|html|css|sql|json|앱|어플|웹|사이트|홈페이지|블로그|채널|계정|아이디|엑셀|시트|파일|폴더|문서|이력서|메일|게임|그래프|피피티|ppt|봇"  # 컴퓨터로 만드는 것: 자료에 없으니 두뇌가 바로 답한다
+DIGITAL = r"코드|함수|프로그램|파이썬|자바스크립트|python|javascript|html|css|sql|json|앱|어플|웹|사이트|홈페이지|블로그|채널|계정|아이디|엑셀|(?<!침대 )(?<!침대)시트(?!\s*벨트|콤|지)|파일|폴더|문서|이력서|메일|게임|그래프|피피티|ppt|봇"  # 컴퓨터로 만드는 것: 자료에 없으니 두뇌가 바로 답한다
 def how_made(low): return bool(re.search(HOWMADE, low)) and not re.search(DIGITAL, low)
 CHATTER = r"\W*(?:[ㅋㅎㅠㅜㅇㄴㄱ]+|(?:나\s*|너무\s*|아\s*)*심심(?:해|하다|하네|한데)|(?:지금\s*|너\s*)?(?:뭐|모)\s*해|배고(?:파|프다)|졸려|피곤(?:해|하다)|힘들(?:어|다)|잘\s*자|고마워요?|감사(?:해요|합니다))\W*"  # 자료를 찾을 일이 없는 짧은 말(28판)
 def hello(q):
@@ -2004,7 +2004,7 @@ NOVELTELL = r"(?:이야기|얘기)\s*(?:를\s*)?(?:하나\s*)?해\s*(?:줘|주|�
 NOVELNOT = r"제목|줄거리|독후감|감상|리뷰|서평|비평|분석|해석|소개|추천|요약|간추|줄여|교정|맞춤법|오타|분류|추출|쓰는\s*(?:법|방법)|작법|공모|투고|블로그|보고서|기사|자소서|발표|광고|뉴스|역사|정사|실화|실제"  # 소설을 쓰는 일이 아니라 소설에 대한 일이거나 다른 글
 NOVELTALK = r"대화|대사|독백"  # 소설이라는 말 없이 이 말만 있어도 써 달라고 하면 소설로 본다(41판)
 NOVELNEXT = r"(?:아래|다음|위|이)\s*(?:의\s*)?(?:글|이야기|내용|문장)\S{0,2}\s*(?:바로\s*)?(?:다음|뒷?\s*부분|뒤|이어)|(?:뒷|다음|이어질|이어지는)\s*(?:부분|내용|글)"  # 붙여 온 글의 다음을 써 달라는 말
-NOVELREAL = r"회의|미팅|면접|상담|고객|손님\s*응대|응대|민원|회화|영어|일본어|중국어|외국어|토익|오픽|통화|메일|문자|카톡|채팅|챗봇|인터뷰|예문|업무|보고|논문|계약|안내문|공지|정리|우리(?:가)?\s*(?:나눈|한)?\s*대화|지난|아까|지금까지|전에\s*(?:한|나눈)"  # 소설이 아닌 진짜 대화문이나 일에 쓰는 글로 볼 말
+NOVELREAL = r"회의(?!실)|미팅|면접|상담|고객|손님\s*응대|응대|민원|회화|영어|일본어|중국어|외국어|토익|오픽|통화|메일|문자|카톡|채팅|챗봇|인터뷰|예문|업무|보고|논문|계약|안내문|공지|정리|우리(?:가)?\s*(?:나눈|한)?\s*대화|지난|아까|지금까지|전에\s*(?:한|나눈)"  # 소설이 아닌 진짜 대화문이나 일에 쓰는 글로 볼 말
 NOVELNEVER = r"번역|영어로|영문|일본어로|중국어로|\b(?:in\s+english)\b|요약해|맞춤법|기억해"  # 갈래를 콕 집어 말해도 소설가에게 넘기지 않는 일
 NOVELMORE = ADULTMORE + r"|장면|묘사|대사|대화|주인공|결말|반전|분위기|끝내|마무리|등장|(?:하게|게)\s*(?:해|써|만들어)\s*(?:줘|주|줄|봐)|넣어\s*(?:줘|주|줄)|빼\s*(?:줘|주|줄)"  # 쓰던 소설에 대한 짧은 주문
 NOVELASIDE = r"(?<!따)뜻|의미|뭐야|무슨\s*말|왜|누구|어디|언제|얼마|몇|알려|설명|추천|요약|날씨|계산|검색|찾아|코드|파이썬|제목|고마|감사|추천|메일|문자"  # 쓰던 소설 뒤에 와도 새 물음으로 볼 말
@@ -2318,6 +2318,23 @@ def sj_say(q, c):
             if k == s: return ""
         else: got = hit[0]
     m = re.match(r"\[([^\]]+)\] ", got); return f"[자료 찾기] {m[1]}\n" + re.sub(r"(?m)^([^|\n]+) \| ", r"· \1: ", got[m.end():]).strip() + "\n" if m else ""
+def as_is(q, c):
+    """상처 꿰매기처럼 한 마디도 빠지면 안 되는 시술을 물으면 자료의 글 전체를 그대로 준다. 두뇌에 맡기면 줄이면서 소독이나 하면 안 되는 곳을 빠뜨린다. 어떤 물음에 어느 문서를 줄지는 자료 파일의 info 표 as_is에 [제목, [모두 맞아야 하는 정규식들], 있으면 안 되는 정규식]으로 적혀 있다. 없으면 ''."""
+    import sqlite3
+    s = str(q or "").strip().lower()
+    if len(s) > 300 or re.search(WRITES, s) or given(s) and re.search(WORKS, s): return ""
+    for f, name, lang in more_files(c):
+        try:
+            db = sqlite3.connect(f.as_uri() + "?mode=ro", uri=True)
+            try:
+                for t, yes, no in json.loads((db.execute("select v from info where k='as_is'").fetchone() or ["[]"])[0]):
+                    if not all(re.search(x, s, re.S) for x in yes) or no and re.search(no, s): continue
+                    ps = db.execute("select p.sec, p.body from part p join doc d on d.id=p.doc where d.title=? and p.sec<>'찾는 말' order by p.id", (t,)).fetchall()
+                    text = "\n\n".join((sec + "\n" if sec else "") + re.sub(r"(?m)^([^|\n]+) \| ", r"· \1: ", re.sub(r" (?=\d\) )", "\n", body)) for sec, body in ps)
+                    if text.strip(): return f"[자료 찾기] {name}: {t}\n{text.strip()}\n"
+            finally: db.close()
+        except Exception: continue
+    return ""
 def sj_fact(messages):
     """앞에서 셈한 사주를 두뇌에게 알려 줄 한 줄(없으면 '')."""
     old = next((x for x in (sj_untag(m.get("content")) for m in reversed(messages) if m.get("role") == "assistant") if x), None)
@@ -2334,6 +2351,8 @@ def talk(messages, out=False, who=None, chat=None, adult=False, novel=None):
     if me and len(str(q)) <= knob("self_chars", c): yield self_say(me, c, out, q); return  # 자기 자신과 실시간 정보를 묻는 짧은 말은 두뇌에 넘기지 않고(두뇌를 켜지도 않고) 적어 둔 사실로 답한다
     sj = sj_ask(q, messages) or sj_say(q, c)
     if sj: yield sj; return  # 사주는 두뇌에 넘기지 않고 svr가 직접 셈해 답한다(37판)
+    raw = as_is(q, c)
+    if raw: yield raw; return  # 시술은 두뇌에 넘기지 않고 자료의 글을 그대로 보여 준다(42판)
     model, n, turns, got, found = brain(chat=True), 0, 0, {}, False; cap = knob("tool_rounds", c); c["_model"] = model
     said = slang(q) if len(str(q)) <= 300 else []; kind = memo_kind(q) if kept_file(c["_who"]) else ""; names = {"save": ["save_note"], "drop": ["forget_note"]}.get(kind) or ([] if kind == "ask" else offer(unslang(q, said), c["_who"]))
     if me: names = [x for x in names if x != "search_docs"]  # 자기 자신을 길게 물은 말: 자료에서 찾을 일이 아니다. 사실은 머리말로 알려 준다

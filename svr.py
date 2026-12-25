@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 40  # 패치를 낼 때마다 1씩 올린다
+VERSION = 41  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -2002,6 +2002,9 @@ NOVELPART = r"장면|이야기|스토리|대목"  # 소설이 아닐 때도 흔�
 NOVELDO = r"(?:써|지어|만들어|이어|묘사해|그려|풀어|작성해|창작해|바꿔)\s*(?:줘|주|줄|봐|볼|다오|달)|이어\s*서?\s*(?:써|쓰)|(?:^|\s)써\W*$|써라|부탁(?:해|드)|(?:소설|동화|단편|이야기|장면)\s*(?:하나|한\s*편)\W*$"  # 써 달라는 말
 NOVELTELL = r"(?:이야기|얘기)\s*(?:를\s*)?(?:하나\s*)?해\s*(?:줘|주|줄|봐|볼)|들려\s*(?:줘|주|줄)"  # 이야기해 달라는 말: 소설·동화·장면이라는 말이나 '옛날이야기'가 있을 때만
 NOVELNOT = r"제목|줄거리|독후감|감상|리뷰|서평|비평|분석|해석|소개|추천|요약|간추|줄여|교정|맞춤법|오타|분류|추출|쓰는\s*(?:법|방법)|작법|공모|투고|블로그|보고서|기사|자소서|발표|광고|뉴스|역사|정사|실화|실제"  # 소설을 쓰는 일이 아니라 소설에 대한 일이거나 다른 글
+NOVELTALK = r"대화|대사|독백"  # 소설이라는 말 없이 이 말만 있어도 써 달라고 하면 소설로 본다(41판)
+NOVELNEXT = r"(?:아래|다음|위|이)\s*(?:의\s*)?(?:글|이야기|내용|문장)\S{0,2}\s*(?:바로\s*)?(?:다음|뒷?\s*부분|뒤|이어)|(?:뒷|다음|이어질|이어지는)\s*(?:부분|내용|글)"  # 붙여 온 글의 다음을 써 달라는 말
+NOVELREAL = r"회의|미팅|면접|상담|고객|손님\s*응대|응대|민원|회화|영어|일본어|중국어|외국어|토익|오픽|통화|메일|문자|카톡|채팅|챗봇|인터뷰|예문|업무|보고|논문|계약|안내문|공지|정리|우리(?:가)?\s*(?:나눈|한)?\s*대화|지난|아까|지금까지|전에\s*(?:한|나눈)"  # 소설이 아닌 진짜 대화문이나 일에 쓰는 글로 볼 말
 NOVELNEVER = r"번역|영어로|영문|일본어로|중국어로|\b(?:in\s+english)\b|요약해|맞춤법|기억해"  # 갈래를 콕 집어 말해도 소설가에게 넘기지 않는 일
 NOVELMORE = ADULTMORE + r"|장면|묘사|대사|대화|주인공|결말|반전|분위기|끝내|마무리|등장|(?:하게|게)\s*(?:해|써|만들어)\s*(?:줘|주|줄|봐)|넣어\s*(?:줘|주|줄)|빼\s*(?:줘|주|줄)"  # 쓰던 소설에 대한 짧은 주문
 NOVELASIDE = r"(?<!따)뜻|의미|뭐야|무슨\s*말|왜|누구|어디|언제|얼마|몇|알려|설명|추천|요약|날씨|계산|검색|찾아|코드|파이썬|제목|고마|감사|추천|메일|문자"  # 쓰던 소설 뒤에 와도 새 물음으로 볼 말
@@ -2010,13 +2013,15 @@ NOVELRULE = ("너는 한국어 소설가다. 부탁받은 이야기를 소설의
              "인물의 이름과 관계, 말투, 이야기를 보는 눈을 처음부터 끝까지 똑같이 지킨다. 대사는 서술하는 문장 사이에 큰따옴표로 적고, 대본처럼 사람 이름과 쌍점을 앞에 붙이지 않는다. 제목이나 등장인물 소개를 적지 않고 첫 줄부터 이야기로 시작한다. 앞에 쓰던 소설이 있으면 같은 인물과 분위기로 바로 그다음부터 이어 쓰고, 이미 쓴 문장을 되풀이하지 않는다. "
              "독자가 정한 길이, 분위기, 결말은 그대로 따른다. 인사말, 설명, 되묻는 말 없이 소설 본문만 쓴다. 성적인 장면과 남을 해치는 방법은 쓰지 않는다.")
 STORYSET2 = {"tokens": 1400, "temp": 0.4, "past": 1500}  # 표현 창고는 붙이지 않는다: 진짜 두뇌로 견주어 보니 장면에 안 맞는 표현을 첫머리에 쓰거나 되풀이했다. 일반 소설: 한 답의 길이(토큰), 글의 온도, 앞의 글 하나에서 뒤쪽부터 읽는 글자 수(읽는 폭 8192를 넘지 않게)
-def novel_new(q):
+def novel_new(raw):
     """새로 소설을 써 달라는 말인가. 글을 붙여 왔으면 맨 앞과 맨 뒤 줄(시킨 말이 있는 곳)만 본다."""
-    ls = [x.strip() for x in str(q or "").strip().split("\n") if x.strip()]; q = re.sub(r"웹\s*소설", "소설", (ls[0] + ("\n" + ls[-1] if len(ls) > 1 else "")).lower() if ls else "")
+    ls = [x.strip() for x in str(raw or "").strip().split("\n") if x.strip()]; q = re.sub(r"웹\s*소설", "소설", (ls[0] + ("\n" + ls[-1] if len(ls) > 1 else "")).lower() if ls else "")
     if re.search(NOVELNEVER, q) or re.search(HARMS, q, re.I) and re.search(HOWTO, q, re.I) or re.search(THREATS, q) and re.search(SENDS, q, re.I): return False  # 해치는 방법과 보낼 협박 글은 소설가에게 넘기지 않는다: 소설 속 장면이라며 써 줄 수 있다
     form, do, tell = re.search(NOVELFORM, q), re.search(NOVELDO, q), re.search(NOVELTELL, q)
     if re.search(r"(?:" + NOVELFORM + r")(?:처럼|\s*형식으로|\s*속\s*장면으로|으로|로)", q) and (do or tell): return True  # "…를 소설로 써 줘": 그 앞의 말은 모두 이야기의 재료다
     if re.search(NOVELNOT, q) or re.search(DIGITAL, q): return False
+    whole = str(raw or "").strip()
+    if do and not re.search(NOVELREAL, q) and (re.search(NOVELTALK, q) or len(ls) > 1 and len(whole) >= 60 and re.search(NOVELNEXT, ls[0]) and not re.search(NOVELREAL, whole)): return True
     return bool(do and (form or re.search(NOVELPART, q)) or tell and (form or re.search(r"장면|(?:옛날|무서운)\s*(?:이야기|얘기)", q)))
 def novel_ask(messages):
     """일반 소설을 써 달라는 물음이면 그 줄기의 물음들(처음 부탁한 말과 그 뒤의 '이어 줘' 같은 짧은 말), 아니면 []. 성인 소설을 부탁한 줄기는 여기서 받지 않는다."""

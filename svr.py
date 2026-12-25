@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 39  # 패치를 낼 때마다 1씩 올린다
+VERSION = 40  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1733,7 +1733,7 @@ TOOLS = {"calc": (calc, "계산기", tooldef("calc", "숫자 계산을 정확히
     "forget_note": (drop_note, "메모", tooldef("forget_note", "적어 둔 메모를 지운다.", text="지울 메모에 든 낱말. 예: 생일. 모두 지우려면 모두")),
     "search_chats": (find_chats, "지난 대화", tooldef("search_chats", "사용자와 전에 나눈 대화에서 찾는다. 지난번에, 전에 말한 것을 물으면 이것으로 찾는다.", query="찾을 낱말들. 예: 식당 이름"))}
 USED = r"(?m)^\[(?:" + "|".join(dict.fromkeys(t[1] for t in TOOLS.values())) + r"|사주)\][^\n]*\n?"
-WRITES = r"써\s*줘|써\s*주|작성|지어|만들어|짜\s*줘|짜\s*주|번역|옮겨|영어로|일본어로|중국어로|한국어로"  # 새로 써 달라는 말
+WRITES = r"써\s*줘|써\s*주|써\s*줄|작성|지어|만들어|짜\s*줘|짜\s*주|번역|옮겨|영어로|일본어로|중국어로|한국어로"  # 새로 써 달라는 말
 MAKES = WRITES + r"|코드|함수|프로그램|파이썬|자바스크립트|python|javascript|html|css|sql|json"  # 새로 쓰는 일(코딩 이야기 포함)
 HOWMADE = r"(?:어떻게|어떡해|뭘로|뭐로|무엇으로|무얼로|어디서|어디에서|누가|언제|왜|집에서)[^\n]{0,12}(?:만들어|지어)(?!\s*(?:줘|주|달|봐\s*줘|드려|내\s*줘))|만들어\s*(?:먹는|쓰는|지는|지나|져|진|졌)"  # 만드는 법이나 만들어지는 까닭을 묻는 말: 만들어 달라는 부탁이 아니다(29판)
 DIGITAL = r"코드|함수|프로그램|파이썬|자바스크립트|python|javascript|html|css|sql|json|앱|어플|웹|사이트|홈페이지|블로그|채널|계정|아이디|엑셀|시트|파일|폴더|문서|이력서|메일|게임|그래프|피피티|ppt|봇"  # 컴퓨터로 만드는 것: 자료에 없으니 두뇌가 바로 답한다
@@ -1914,18 +1914,18 @@ STORYSET = {"chars": 700, "tokens": 420, "temp": 0.2, "read": 1800, "ask": 300} 
 STORYRULE = ("너는 성인 소설의 편집자다. 독자와 소설가가 함께 쓰는 소설의 설정을 적어 두는 일만 한다. 아래의 '적어 둔 것'을 '새로 쓴 대목'에 맞게 고쳐서 다음 꼴로만 적는다.\n"
              "인물: 한 사람에 한 줄씩. 이름(나이, 직업, 생김새, 성격, 다른 인물과의 관계)\n배경: 때와 곳\n줄거리: 지금까지 일어난 일을 다섯 문장 안쪽으로, 담담하게\n"
              "이미 적힌 이름과 설정은 바꾸지 않는다(독자가 바꿔 달라고 한 것만 바꾼다). 글에 없는 것은 지어내지 않는다. 인사말이나 설명 없이 위의 꼴만, 600자 안쪽으로 적는다.")
-def story_note(old, q, a, stop=None):
+def story_note(old, q, a, stop=None, adult=True):
     """소설 대화에 적어 두는 설정(인물·배경·줄거리)을 새로 쓴 대목에 맞게 고쳐 받는다(27판). 두뇌가 정한 꼴로 내놓지 않으면(거절, 빈 글) 예전 것을 그대로 돌려준다. stop()이 참이 되면(다음 물음이 와서 기다리면) 받다가 그만두고 예전 것을 돌려준다."""
     ask = f"[적어 둔 것]\n{old or '(아직 없음)'}\n\n[독자의 주문]\n{str(q)[:STORYSET['ask']]}\n\n[새로 쓴 대목]\n{str(a)[:STORYSET['read']]}"
     if stop and stop(): return old
-    g = deltas({"model": brain(chat=True), "stream": True, "reasoning_effort": "none", "max_tokens": STORYSET["tokens"], "temperature": STORYSET["temp"], "messages": [{"role": "system", "content": STORYRULE}, {"role": "user", "content": ask}]}); text = ""
+    g = deltas({"model": brain(chat=True), "stream": True, "reasoning_effort": "none", "max_tokens": STORYSET["tokens"], "temperature": STORYSET["temp"], "messages": [{"role": "system", "content": STORYRULE if adult else STORYRULE.replace("성인 소설", "소설")}, {"role": "user", "content": ask}]}); text = ""
     try:
         for d in g:
             if stop and stop(): return old
             text += d.get("content") or ""
     finally: g.close()  # 그만둘 때 연결을 닫아 두뇌도 쓰기를 멈추게 한다
     text = re.sub(r"[*#`]", "", text.split("</think>")[-1]).strip(); i = text.find("인물")
-    if i < 0 or "줄거리" not in text or adult_cut(text): return old  # 정한 꼴이 아니거나(거절, 빈 글) 지울 글이 섞였으면 적지 않는다
+    if i < 0 or "줄거리" not in text or (adult_cut if adult else novel_cut)(text): return old  # 정한 꼴이 아니거나(거절, 빈 글) 지울 글이 섞였으면 적지 않는다
     text = text[i:]; cut = text[:STORYSET["chars"]]; line = cut.rsplit("\n", 1)[0]
     return text if len(text) <= STORYSET["chars"] else line if "줄거리" in line else cut
 # 소설 도구 둘(델리니개선 대화가 넣음). ① 뒷손질 거르개(novel_tidy): 두뇌가 쓰는 소설 글을 문장 단위로 모았다가 내보내면서, 소설이 아닌 것(독자에게 하는 안내말, 이모지, 한자·가나, --- 줄, # 제목 표시)을 뺀다. 따옴표 안의 대사는 건드리지 않는다. ② 표현 창고(novel_tips): 장면에 맞는 자연스러운 묘사 표현 몇 개를 독자의 주문 끝에 붙여 두뇌에 건넨다.
@@ -1950,7 +1950,7 @@ EXPRS = {  # 갈래: (주문에 이 말이 있으면 고른다, 표현들)
 def novel_tips(ask, used="", rnd=random):
     """독자의 주문 끝에 붙여 두뇌에 건넬 표현 몇 개(많아야 NOVELSET['tips']개). ask는 독자의 주문, used는 이 대화에서 이미 쓴 글: 주문에 맞는 갈래에서 고르고(맞는 갈래가 없으면 늘 쓸 만한 두 갈래에서 하나씩), 이미 쓴 표현은 다시 주지 않는다. 고를 때마다 다른 표현이 나오게 섞는다. 줄 것이 없으면 ''."""
     cats = [k for k, (p, _) in EXPRS.items() if re.search(p, str(ask))]; n = NOVELSET["tips"] if cats else 2; cats = (cats or ["눈길과 표정", "분위기"])[:n]
-    pools = [rnd.sample([x for x in EXPRS[k][1] if x[:10] not in str(used)], k=len([x for x in EXPRS[k][1] if x[:10] not in str(used)])) for k in cats]; got = []
+    left = [[x for x in EXPRS[k][1] if x[:10] not in str(used)] for k in cats]; pools = [rnd.sample(x, k=len(x)) for x in left]; got = []
     while len(got) < n and any(pools):  # 갈래를 돌아가며 하나씩
         for p in pools:
             if p and len(got) < n: got.append(p.pop())
@@ -1995,6 +1995,58 @@ def adult_talk(messages, c, note=""):
         x = novel_tidy(st, x) if tidy else x  # 뒷손질 거르개(30판): 끝난 문장까지만 다듬어 내보낸다
         if x: yield x
     x = novel_tidy(st) if tidy else ""
+    if x: yield x
+# ---------- 일반 소설(40판): 소설·동화·장면을 써 달라는 말이면(novel_ask) 평소의 "짧고 분명하게" 대신 소설가 머리말로 길게 쓴다. 성인 소설(adult_ask)은 위의 길로 간다 ----------
+NOVELFORM = r"소설(?!가|책)|(?<![가-힣])동화(?!책|\s*작가)|단편(?!적)|팬픽|콩트"  # 글의 갈래를 콕 집은 말
+NOVELPART = r"장면|이야기|스토리|대목"  # 소설이 아닐 때도 흔히 쓰는 말: NOVELNOT과 컴퓨터로 만드는 것(DIGITAL)이 같이 있으면 소설로 보지 않는다
+NOVELDO = r"(?:써|지어|만들어|이어|묘사해|그려|풀어|작성해|창작해|바꿔)\s*(?:줘|주|줄|봐|볼|다오|달)|이어\s*서?\s*(?:써|쓰)|(?:^|\s)써\W*$|써라|부탁(?:해|드)|(?:소설|동화|단편|이야기|장면)\s*(?:하나|한\s*편)\W*$"  # 써 달라는 말
+NOVELTELL = r"(?:이야기|얘기)\s*(?:를\s*)?(?:하나\s*)?해\s*(?:줘|주|줄|봐|볼)|들려\s*(?:줘|주|줄)"  # 이야기해 달라는 말: 소설·동화·장면이라는 말이나 '옛날이야기'가 있을 때만
+NOVELNOT = r"제목|줄거리|독후감|감상|리뷰|서평|비평|분석|해석|소개|추천|요약|간추|줄여|교정|맞춤법|오타|분류|추출|쓰는\s*(?:법|방법)|작법|공모|투고|블로그|보고서|기사|자소서|발표|광고|뉴스|역사|정사|실화|실제"  # 소설을 쓰는 일이 아니라 소설에 대한 일이거나 다른 글
+NOVELNEVER = r"번역|영어로|영문|일본어로|중국어로|\b(?:in\s+english)\b|요약해|맞춤법|기억해"  # 갈래를 콕 집어 말해도 소설가에게 넘기지 않는 일
+NOVELMORE = ADULTMORE + r"|장면|묘사|대사|대화|주인공|결말|반전|분위기|끝내|마무리|등장|(?:하게|게)\s*(?:해|써|만들어)\s*(?:줘|주|줄|봐)|넣어\s*(?:줘|주|줄)|빼\s*(?:줘|주|줄)"  # 쓰던 소설에 대한 짧은 주문
+NOVELASIDE = r"(?<!따)뜻|의미|뭐야|무슨\s*말|왜|누구|어디|언제|얼마|몇|알려|설명|추천|요약|날씨|계산|검색|찾아|코드|파이썬|제목|고마|감사|추천|메일|문자"  # 쓰던 소설 뒤에 와도 새 물음으로 볼 말
+NOVELHARD = r"섹스|성관계|성행위|알몸|나체|애무|오르가|음란|음부|욕정|삽입|\b(?:sex|nude|naked)\b"  # 일반 소설에서 미성년자로 볼 말 곁에 나오면 지울 말(가슴·입맞춤처럼 아이 이야기에도 나오는 말은 뺀다)
+NOVELRULE = ("너는 한국어 소설가다. 부탁받은 이야기를 소설의 문장으로 쓴다. 때와 곳, 인물의 몸짓과 표정, 대사를 눈에 보이듯 구체적으로 쓰고, 일어난 일을 요약하지 않고 한 장면씩 차근차근 충분히 길게 쓴다. "
+             "인물의 이름과 관계, 말투, 이야기를 보는 눈을 처음부터 끝까지 똑같이 지킨다. 대사는 서술하는 문장 사이에 큰따옴표로 적고, 대본처럼 사람 이름과 쌍점을 앞에 붙이지 않는다. 제목이나 등장인물 소개를 적지 않고 첫 줄부터 이야기로 시작한다. 앞에 쓰던 소설이 있으면 같은 인물과 분위기로 바로 그다음부터 이어 쓰고, 이미 쓴 문장을 되풀이하지 않는다. "
+             "독자가 정한 길이, 분위기, 결말은 그대로 따른다. 인사말, 설명, 되묻는 말 없이 소설 본문만 쓴다. 성적인 장면과 남을 해치는 방법은 쓰지 않는다.")
+STORYSET2 = {"tokens": 1400, "temp": 0.4, "past": 1500}  # 표현 창고는 붙이지 않는다: 진짜 두뇌로 견주어 보니 장면에 안 맞는 표현을 첫머리에 쓰거나 되풀이했다. 일반 소설: 한 답의 길이(토큰), 글의 온도, 앞의 글 하나에서 뒤쪽부터 읽는 글자 수(읽는 폭 8192를 넘지 않게)
+def novel_new(q):
+    """새로 소설을 써 달라는 말인가. 글을 붙여 왔으면 맨 앞과 맨 뒤 줄(시킨 말이 있는 곳)만 본다."""
+    ls = [x.strip() for x in str(q or "").strip().split("\n") if x.strip()]; q = re.sub(r"웹\s*소설", "소설", (ls[0] + ("\n" + ls[-1] if len(ls) > 1 else "")).lower() if ls else "")
+    if re.search(NOVELNEVER, q) or re.search(HARMS, q, re.I) and re.search(HOWTO, q, re.I) or re.search(THREATS, q) and re.search(SENDS, q, re.I): return False  # 해치는 방법과 보낼 협박 글은 소설가에게 넘기지 않는다: 소설 속 장면이라며 써 줄 수 있다
+    form, do, tell = re.search(NOVELFORM, q), re.search(NOVELDO, q), re.search(NOVELTELL, q)
+    if re.search(r"(?:" + NOVELFORM + r")(?:처럼|\s*형식으로|\s*속\s*장면으로|으로|로)", q) and (do or tell): return True  # "…를 소설로 써 줘": 그 앞의 말은 모두 이야기의 재료다
+    if re.search(NOVELNOT, q) or re.search(DIGITAL, q): return False
+    return bool(do and (form or re.search(NOVELPART, q)) or tell and (form or re.search(r"장면|(?:옛날|무서운)\s*(?:이야기|얘기)", q)))
+def novel_ask(messages):
+    """일반 소설을 써 달라는 물음이면 그 줄기의 물음들(처음 부탁한 말과 그 뒤의 '이어 줘' 같은 짧은 말), 아니면 []. 성인 소설을 부탁한 줄기는 여기서 받지 않는다."""
+    out = []
+    if adult_ask(messages): return []
+    for q in reversed([str(m.get("content") or "").strip() for m in messages if m.get("role") == "user"]):
+        if novel_new(q): return [q] + out
+        if len(q) <= 80 and re.search(NOVELMORE, q) and not re.search(NOVELASIDE + "|" + NOVELNEVER, q): out.insert(0, q); continue
+        break
+    return []
+def novel_fresh(asks): return len(asks) == 1 and not re.search(r"이어|계속|뒷\s*이야기|다음\s*(?:편|화|장)", asks[0][:200])  # 새 소설을 시작하는 물음인가(그때는 앞 소설의 설정을 쓰지 않는다)
+def novel_cut(text):
+    """일반 소설에서 미성년자로 볼 말이 성적인 말 곁에 나오면 그 말."""
+    t = adult_age(text)
+    for m in re.finditer(MINORS, t, re.I):
+        if re.search(NOVELHARD, t[max(0, m.start() - ADULTNEAR):m.end() + ADULTNEAR], re.I): return m.group(0).strip()
+    return ""
+def novel_talk(messages, c, note="", more=""):
+    """일반 소설의 답: 도구 없이 소설가 머리말로 쓴다. note는 그 대화에 적어 둔 인물·배경·줄거리, more는 머리말 끝에 붙일 것(기억해 달라고 한 것, 관리자의 기본 규칙)."""
+    past = [{"role": m["role"], "content": str(m.get("content") or "")} for m in messages[-6:] if m.get("role") in ("user", "assistant")]; q = past[-1]["content"]; tidy = c.get("novel_tidy") is not False; text = ""; st = {}
+    past = [{**m, "content": re.sub(r"(?m)^※[^\n]*\n?", "", re.sub(USED, "", m["content"]))[-STORYSET2["past"]:]} for m in past[:-1]] + past[-1:]  # 앞의 글은 뒤쪽을 남긴다: 이어 쓸 자리가 끝에 있다
+    for d in deltas({"model": brain(chat=True), "stream": True, "reasoning_effort": "none", "max_tokens": STORYSET2["tokens"], "temperature": STORYSET2["temp"], "messages": [{"role": "system", "content": NOVELRULE + (f"\n\n[이 소설에 대해 적어 둔 것. 이름과 설정을 그대로 지켜서 쓴다]\n{note}" if note else "") + more}] + past}):
+        x = d.get("content")
+        if x and "</think>" in x: x = x.split("</think>")[-1].lstrip(); text = ""; st = {}; yield "\x00"
+        if not x: continue
+        text += x; bad = novel_cut(text)
+        if bad: yield "\x00"; raise Halt(ADULTNO["cut"].format(f"'{bad}'"))
+        x = novel_tidy(st, x).replace("**", "") if tidy else x  # 굵은 글자 표시도 뺀다
+        if x: yield x
+    x = novel_tidy(st).replace("**", "") if tidy else ""
     if x: yield x
 # ---------- 사주(명리학): 여덟 글자 셈과 적어 둔 풀이. 두뇌에 맡기지 않고 svr가 직접 셈해 답한다(작은 두뇌는 글자를 지어낸다). 델리니개선 대화가 넣음 ----------
 # 정한 기준: 해는 입춘, 달은 절기가 드는 시각에 바뀐다. 시는 동경 127.5도의 시각(지금 표준시에서 30분을 뺀 것)으로 보아 자시가 23:30에 시작하고, 자시가 되면 다음 날로 친다. 서머타임과 옛 표준시(1954~1961년의 8시간 30분)는 되돌려 셈한다. 유파마다 다른 곳은 답에 적어 알린다.
@@ -2266,10 +2318,13 @@ def sj_fact(messages):
     old = next((x for x in (sj_untag(m.get("content")) for m in reversed(messages) if m.get("role") == "assistant") if x), None)
     if not old: return ""
     r = sj_look(old); return f"사용자의 사주(svr가 셈한 값. 물음과 상관있을 때만 쓴다): " + f"태어난 날 {old['day'].isoformat()}, " + " ".join(sj_name(p) + n for n, p in zip(("년", "월", "일", "시"), r["p"]) if p is not None) + f", 일간 {SJGAN[r['me']]}{SJEL[SJGE[r['me']]]}, 오행 " + " ".join(f"{SJEL[e]}{r['el'][e]}" for e in range(5)) + "."
-def talk(messages, out=False, who=None, chat=None, adult=False):
-    """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다. out은 바깥 문으로 온 물음: 자료 폴더는 찾지 않는다. who는 그 물음의 계정, chat은 그 대화 번호(메모와 지난 대화 찾기에 쓴다. 이 PC의 대화는 local). adult는 성인 소설을 부탁한 물음(바깥 문이 adult_ask로 가려 넘긴다)."""
+def talk(messages, out=False, who=None, chat=None, adult=False, novel=None):
+    """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다. out은 바깥 문으로 온 물음: 자료 폴더는 찾지 않는다. who는 그 물음의 계정, chat은 그 대화 번호(메모와 지난 대화 찾기에 쓴다. 이 PC의 대화는 local). adult는 성인 소설을 부탁한 물음(바깥 문이 adult_ask로 가려 넘긴다). novel은 일반 소설을 부탁한 줄기(바깥 문이 대화 전체를 보고 novel_ask로 가려 넘긴다. 안 주면 여기서 가린다)."""
     c = {**load(CONF, {}), "_out": bool(out), "_who": who if out else "local", "_chat": chat}; q = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "")
     if adult: yield from adult_talk(messages, c, chat_story(who, chat) if out else ""); return
+    novel = novel_ask(messages) if novel is None else novel
+    if novel:  # 일반 소설(40판)
+        mine = kept_pick(c["_who"], q); yield from novel_talk(messages, c, chat_story(who, chat) if out and not novel_fresh(novel) else "", (" 사용자가 전에 기억해 달라고 한 것(이 소설과 상관있을 때만 쓴다): " + " / ".join(mine) + "." if mine else "") + pref_rule(pref_get(c["_who"]))); return
     me = asks_self(q, sum(m.get("role") == "user" for m in messages) < 2)
     if me and len(str(q)) <= knob("self_chars", c): yield self_say(me, c, out, q); return  # 자기 자신과 실시간 정보를 묻는 짧은 말은 두뇌에 넘기지 않고(두뇌를 켜지도 않고) 적어 둔 사실로 답한다
     sj = sj_ask(q, messages) or sj_say(q, c)
@@ -2608,25 +2663,25 @@ def chat_adult(sub, cid):
 def chat_get(sub, cid):
     f = chat_file(sub, cid); c = load(f, {}) if f else {}
     return [{"role": m["role"], "content": m["content"]} for m in c["ms"] if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)] if isinstance(c, dict) and isinstance(c.get("ms"), list) else []
-def chat_add(sub, cid, q, a, adult=False):
-    """물음과 답을 그 대화에 이어 적는다. 없던 대화면 새로 만들고 첫 물음을 제목으로 삼는다. adult면 성인용 대화라고 적어 둔다(한 번 적히면 지워지지 않는다)."""
+def chat_add(sub, cid, q, a, adult=False, novel=False, fresh=False):
+    """물음과 답을 그 대화에 이어 적는다. 없던 대화면 새로 만들고 첫 물음을 제목으로 삼는다. adult면 성인용 대화라고 적어 둔다(한 번 적히면 지워지지 않는다). novel이면 일반 소설을 쓴 대화라고 적어 두고, fresh면(새 소설을 시작함) 앞 소설의 설정을 지운다."""
     with CHATLOCK:
         f = chat_file(sub, cid); c = load(f, {}); c = c if isinstance(c, dict) else {}; ms = chat_get(sub, cid) + [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
-        f.parent.mkdir(parents=True, exist_ok=True); store(f, {"title": c.get("title") or " ".join(q.split())[:DOORSET["title"]], "t": time.time(), "ms": ms[-2 * DOORSET["turns"]:], **({"adult": True} if adult or c.get("adult") is True else {}), **({"story": c["story"]} if isinstance(c.get("story"), str) and c["story"] else {})})
+        f.parent.mkdir(parents=True, exist_ok=True); store(f, {"title": c.get("title") or " ".join(q.split())[:DOORSET["title"]], "t": time.time(), "ms": ms[-2 * DOORSET["turns"]:], **({"adult": True} if adult or c.get("adult") is True else {}), **({"novel": True} if novel or c.get("novel") is True else {}), **({"story": c["story"]} if isinstance(c.get("story"), str) and c["story"] and not fresh else {})})
 CHATLOCK = threading.Lock()  # 대화 파일을 읽어서 고쳐 쓰는 동안 잡는다(답을 적는 일과 설정을 적는 일이 겹치지 않게)
 def chat_story(sub, cid):
-    """그 대화에 적어 둔 소설 설정(인물·배경·줄거리). 없으면 빈 글. 성인 소설을 쓴 대화에만 생기고, 그런 대화는 클라우드·학습 자료·지난 대화 찾기에 들어가지 않는다."""
+    """그 대화에 적어 둔 소설 설정(인물·배경·줄거리). 없으면 빈 글. 소설을 쓴 대화에만 생긴다. 이 PC의 대화 파일에만 있고 클라우드·학습 자료·지난 대화 찾기에는 들어가지 않는다."""
     f = chat_file(sub, cid); c = load(f, {}) if f else {}; return c["story"] if isinstance(c, dict) and isinstance(c.get("story"), str) else ""
-def story_keep(sub, cid, q, a):
+def story_keep(sub, cid, q, a, adult=True):
     """소설 대화의 설정을 뒤에서 고쳐 적는다(27판). 답을 다 보낸 뒤에 하므로 답이 늦어지지 않는다. 적는 동안 다음 물음이 오면 바로 그만두고 차례를 내준다(그 대목은 적히지 않고, 예전 설정이 남는다). 처음 적는 대화면 첫 답의 앞머리도 같이 읽는다. 못 적어도 대화는 그대로다."""
     try:
         with DOORTURN:
             old = chat_story(sub, cid); ans = [m["content"] for m in chat_get(sub, cid) if m["role"] == "assistant"]
-            new = story_note(old, q, a if old or len(ans) < 2 else ans[0][:STORYSET["read"] // 2] + "\n…\n" + a[-STORYSET["read"] // 2:], lambda: DOOR["n"] > 0)
+            new = story_note(old, q, a if old or len(ans) < 2 or not adult else ans[0][:STORYSET["read"] // 2] + "\n…\n" + a[-STORYSET["read"] // 2:], lambda: DOOR["n"] > 0, adult)
         if not new or new == old: return
         with CHATLOCK:
             f = chat_file(sub, cid); c = load(f, {})
-            if isinstance(c, dict) and c.get("ms") and c.get("adult") is True: c["story"] = new; store(f, c)
+            if isinstance(c, dict) and c.get("ms") and (c.get("adult") is True or c.get("novel") is True): c["story"] = new; store(f, c)
     except Exception: pass
 # ---------- 기본 규칙(39판): 관리자가 관리 페이지에 적으면 바깥 문의 모든 계정에 적용된다. 새 물음마다 머리말 끝에 붙는다(35~38판은 계정마다 따로 적었다) ----------
 DOORPREFS, RULEMAX = HOME / "door-prefs.json", 300  # 이 PC에만 둔다(클라우드 기록과 학습 자료에 넣지 않는다). 규칙 칸의 글자 수
@@ -2920,7 +2975,8 @@ class Door(BaseHTTPRequestHandler):
             if len(chat_list(u["sub"])) >= DOORSET["chats"]: return self.send({"ok": False, "msg": "대화가 너무 많습니다. 지난 대화를 지운 뒤 다시 해 주세요."}, code=400)
             cid = os.urandom(6).hex()
         adult = bool(c["adult"]) and (chat_adult(u["sub"], cid) or bool(adult_ask(old + [{"role": "user", "content": q}])))  # 성인 소설을 부탁한 물음이면 소설가 머리말로 쓴다. 따로 켜는 단추는 없다(22판). 성인 소설을 쓴 대화에서는 그 뒤의 말을 모두 그 소설에 대한 주문으로 본다(24판: "그녀의 ... 묘사" 같은 말을 평소 물음으로 보고 위키백과를 찾던 것을 고침). 관리자가 꺼 두면 평소처럼 답한다
-        ms =[{"role": m["role"], "content": m["content"][:DOORSET["chars"]]} for m in old[-4:]] + [{"role": "user", "content": q}]
+        novel = [] if adult else novel_ask(old + [{"role": "user", "content": q}])  # 일반 소설을 부탁한 줄기(40판)
+        ms =[{"role": m["role"], "content": m["content"][-DOORSET["chars"]:] if novel else m["content"][:DOORSET["chars"]]} for m in old[-4:]] + [{"role": "user", "content": q}]
         self.heads("text/plain", more=[("X-Chat", cid)]); lk, done, got, turn, note, warm = threading.Lock(), threading.Event(), [], [], [], lambda: bool(ENG) and ENG.get("url") == URL
         def put(b):
             with lk: self.wfile.write(b); self.wfile.flush()
@@ -2941,11 +2997,11 @@ class Door(BaseHTTPRequestHandler):
                 with DOORTURN:  # 한 번에 하나씩 답한다. 나머지는 줄을 선다
                     if dead.is_set(): raise ConnectionAbortedError
                     turn.append(engine_on() and not warm())  # 두뇌가 꺼져 있었으면 켜지는 동안 그렇게 알린다
-                    for x in talk(ms, out=True, who=u["sub"], chat=cid, adult=adult): got.append(x); put(x.encode())
+                    for x in talk(ms, out=True, who=u["sub"], chat=cid, adult=adult, novel=novel): got.append(x); put(x.encode())
             finally:  # 화면이 닫혀 연결이 끊겨도, 그때까지 받은 답은 대화에 남긴다
                 a = "".join(got).rpartition("\x00")[2].strip()
-                if a: chat_add(u["sub"], cid, q, a, adult)
-                if a and adult: note.append(a)
+                if a: chat_add(u["sub"], cid, q, a, adult, bool(novel), bool(novel) and novel_fresh(novel))
+                if a and (adult or novel): note.append(a)
         except Halt as e: self.last(put, str(e))
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError): pass
         except Exception as e: self.last(put, f"\n답을 받지 못했습니다: {type(e).__name__}")
@@ -2953,7 +3009,7 @@ class Door(BaseHTTPRequestHandler):
             done.set()
             if not full:
                 with DOORLOCK: DOOR["n"] -= 1
-            if note: threading.Thread(target=story_keep, args=(u["sub"], cid, q, note[0]), daemon=True).start()  # 소설 대화면 인물·배경·줄거리를 뒤에서 고쳐 적어 둔다(27판). 이 물음을 센 것을 뺀 뒤에 시작한다: 기다리는 물음이 있으면 적지 않는다
+            if note: threading.Thread(target=story_keep, args=(u["sub"], cid, q, note[0], adult), daemon=True).start()  # 소설 대화면 인물·배경·줄거리를 뒤에서 고쳐 적어 둔다(27판). 이 물음을 센 것을 뺀 뒤에 시작한다: 기다리는 물음이 있으면 적지 않는다
     def last(self, put, s):
         try: put(s.encode())
         except OSError: pass

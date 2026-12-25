@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 42  # 패치를 낼 때마다 1씩 올린다
+VERSION = 45  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -1739,6 +1739,11 @@ HOWMADE = r"(?:어떻게|어떡해|뭘로|뭐로|무엇으로|무얼로|어디�
 DIGITAL = r"코드|함수|프로그램|파이썬|자바스크립트|python|javascript|html|css|sql|json|앱|어플|웹|사이트|홈페이지|블로그|채널|계정|아이디|엑셀|(?<!침대 )(?<!침대)시트(?!\s*벨트|콤|지)|파일|폴더|문서|이력서|메일|게임|그래프|피피티|ppt|봇"  # 컴퓨터로 만드는 것: 자료에 없으니 두뇌가 바로 답한다
 def how_made(low): return bool(re.search(HOWMADE, low)) and not re.search(DIGITAL, low)
 CHATTER = r"\W*(?:[ㅋㅎㅠㅜㅇㄴㄱ]+|(?:나\s*|너무\s*|아\s*)*심심(?:해|하다|하네|한데)|(?:지금\s*|너\s*)?(?:뭐|모)\s*해|배고(?:파|프다)|졸려|피곤(?:해|하다)|힘들(?:어|다)|잘\s*자|고마워요?|감사(?:해요|합니다))\W*"  # 자료를 찾을 일이 없는 짧은 말(28판)
+SMALLS = r"안녕(?:하세요|하십니까|하신가요|하셨어요|히\s*(?:가|계세요|가세요|주무세요))?|반가(?:워요?|습니다)|하이|헬로|hello|hi|좋은\s*(?:아침|저녁|밤|하루)(?:이야|이에요|입니다)?|오랜만(?:이야|이에요|이네요?|입니다)?|(?:그동안|요즘은?|오늘은?|너는?|어제)?\s*잘\s*(?:지냈|있었|잤|지내|자|쉬었)(?:어요?|니|냐|나요|요|지|고\s*있(?:어요?|니|지|었어요?))?|(?:넌|너는?)?\s*요즘은?\s*어때요?|(?:밥|아침|점심|저녁)은?\s*먹었(?:어요?|니|냐)|나\s*왔어요?|(?:나\s*|너무\s*|아\s*)*심심(?:해요?|하다|하네|한데)|(?:지금\s*|너\s*)?(?:뭐|모)\s*해요?|고마워요?|감사(?:해요|합니다)|수고했어요?|[ㅋㅎㅠㅜㅇㄴㄱ]"  # 인사와 짧은 잡담(43판)
+SMALLRULE = "너는 사용자와 편하게 이야기를 나누는 AI다. 사용자가 방금 건넨 인사나 짧은 말에 어울리게, 한국어로 다정하게 한두 문장만 답한다. 문장은 '~요'로 끝낸다. 보기: '안녕'에는 '안녕하세요! 반가워요. 오늘 하루는 어떠셨어요?', '뭐 해?'에는 '이야기 나눌 분을 기다리고 있었어요.', '잘 지냈어?'에는 '네, 잘 지냈어요. 잘 지내셨어요?', '고마워'에는 '별말씀을요. 도움이 됐다니 기뻐요.', '잘 자'에는 '네, 푹 주무세요.'"
+def small_talk(q):
+    """인사와 짧은 잡담뿐인 말인가. 이런 말에 평소 머리말(모르면 모른다고 한다, 오늘은 며칠이다)을 주면 작은 두뇌가 그 말을 그대로 옮겨 답한다(43판)."""
+    q = str(q or "").strip().lower(); return len(q) <= 40 and bool(re.fullmatch(r"\W*(?:(?:" + SMALLS + r")(?![가-힣a-z])\W*)+", q))
 def hello(q):
     """인사뿐인 말이나 "넌 뭘 할 수 있어?" 같은 말인가. 이런 말에 도구를 내밀면 도구 이름을 늘어놓는다."""
     q = str(q or "").strip().lower(); return bool(len(q) < 12 and re.search(r"^\W*(?:안녕|반가워|하이\b|hello\b|hi\b)", q) or len(q) < 40 and re.search(r"뭘\s*할\s*수|무엇을\s*할\s*수|뭐\s*할\s*수|(?:넌|너는|당신은)\s*(?:누구|뭐야|무엇)|자기\s*소개|(?:넌|너는|너의|네가|니가|당신)[^\n]{0,12}(?:도구|기능)|도구[^\n]{0,12}(?:쓸\s*수|사용할\s*수|가지고|가진|갖고)|(?:쓸\s*수|사용할\s*수|가진)[^\n]{0,8}도구", q))
@@ -2340,6 +2345,42 @@ def sj_fact(messages):
     old = next((x for x in (sj_untag(m.get("content")) for m in reversed(messages) if m.get("role") == "assistant") if x), None)
     if not old: return ""
     r = sj_look(old); return f"사용자의 사주(svr가 셈한 값. 물음과 상관있을 때만 쓴다): " + f"태어난 날 {old['day'].isoformat()}, " + " ".join(sj_name(p) + n for n, p in zip(("년", "월", "일", "시"), r["p"]) if p is not None) + f", 일간 {SJGAN[r['me']]}{SJEL[SJGE[r['me']]]}, 오행 " + " ".join(f"{SJEL[e]}{r['el'][e]}" for e in range(5)) + "."
+# ---------- 털어놓는 말(44판): 기분이나 하루를 털어놓는 짧은 말에는 미리 써 둔 답을 준다. 두뇌에 맡기면 "자료에 없습니다"라고 하거나 엉뚱하게 공감한다("이사하니 기분 나쁘겠네") ----------
+TELLBAD = r"[?\d\n]|아프|아파|아픈|아팠|다쳤|다친|베였|데였|부러졌|쓰러|피가|피\s*나|열이|열\s*나|토했|토할|체했|숨이|숨\s*막|어지러|두통|임신|우울증|공황|장애|증후군|자살|자해|싶|살기|사라지|끝내|약을|해\s*줘|해\s*주|줄래|주세요|하자|기억|메모|잊|어해|워해|감기|독감|화상|코로나|장염|걸렸|병원|수술|입원|증상|(?<![가-힣])(?:너는|네가|니가|너)(?![가-힣])|답이|틀렸"  # 이런 말이 들면 하던 대로 한다: 몸이 아픈 말, 위험한 말, 부탁, 남의 이야기, 답을 나무라는 말
+TELLNO = r"(?:안|못|별로|하나도|전혀)\s|않|없"  # 뒤집는 말
+TELLPETS = r"(?:강아지|고양이|햄스터|반려\S{0,3}|할머니|할아버지|외할머니|외할아버지|아버지|어머니|아빠|엄마|친구)\S{0,2}\s*(?:오늘\s*|어제\s*)?죽었"
+TELLME = r"(?<![가-힣])(?:나|난|나는|내가|나도|저|저는|제가|저도|우리)(?![가-힣])"
+TELLDAY = TELLME + r"|(?<![가-힣])(?:오늘|어제|요즘|방금|드디어|결국|또)(?![가-힣])"
+TELLEND = r"(?:[어아해네야다지워파려나빠퍼뻐좋돼와음]|요)[\s.,!~^ㅋㅎㅠㅜ]*$"
+TELLPAST = "[" + "".join(chr(x) for x in range(44052, 55204, 28) if chr(x) not in "있겠") + r"]\s*(?:어요?|다|네요?|습니다|거든요?|지\s*뭐야)[\s.,!~^ㅋㅎㅠㅜ]*$"
+TELLS = (  # (갈래, 그 갈래의 말, 0 그 말만으로 / 1 나나 오늘 이야기일 때, 써 둔 답). 위에서부터 먼저 맞는 것
+    ("loss", TELLPETS + r"|돌아가셨|세상을\s*떠났|무지개\s*다리", 0, ("많이 슬프시겠어요. 뭐라고 위로해 드려야 할지 모르겠어요. 떠오르는 기억이 있으면 편하게 들려주세요.", "마음이 많이 무거우시겠어요. 서두르지 말고 충분히 슬퍼하셔도 괜찮아요.")),
+    ("lonely", r"외로(?:워|웠|운|움)|쓸쓸|허전", 0, ("혼자라고 느껴지면 마음이 참 허전하죠. 오늘은 어떤 하루를 보내셨어요?", "외로우셨군요. 여기서 편하게 이야기해 주세요. 요즘 어떻게 지내셨어요?")),
+    ("sad", r"우울|슬퍼|슬프|슬펐|눈물|울었|울\s*것\s*같|기분\S{0,2}\s*(?:너무\s*|좀\s*|진짜\s*)?(?:안\s*좋|별로|나빠|나쁘|꿀꿀|최악|다운)", 0, ("마음이 많이 가라앉으셨군요. 무슨 일이 있었는지 편하게 들려주세요.", "그런 날은 참 버겁죠. 억지로 기운 내지 않으셔도 괜찮아요. 무슨 일이 있었어요?")),
+    ("angry", r"화나|화났|화가\s*(?:나|났)|짜증|열\s*받|억울|빡치|빡쳤|빡친", 0, ("정말 속이 끓으셨겠어요. 무슨 일이 있었는지 들려주세요.", "듣기만 해도 답답하네요. 어떤 일 때문에 그러셨어요?")),
+    ("hurt", r"속상|서운|섭섭|실망|상처\s*받", 0, ("많이 속상하셨겠어요. 어떤 일이 있었어요?", "그 마음, 충분히 그러실 만해요. 어떤 점이 가장 마음에 걸리세요?")),
+    ("split", r"헤어졌|차였|이별했", 1, ("마음이 많이 힘드시겠어요. 지금은 괜찮은 척하지 않으셔도 돼요. 이야기하고 싶은 만큼 들려주세요.", "이별은 누구에게나 버거운 일이죠. 오늘은 스스로를 잘 챙겨 주세요. 지금 마음은 좀 어떠세요?")),
+    ("fight", r"싸웠|다퉜|다투었", 1, ("다투고 나면 마음이 내내 불편하죠. 어떤 일로 그러셨어요?", "마음이 많이 쓰이시겠어요. 지금은 기분이 좀 어떠세요?")),
+    ("fail", r"혼났|혼나|깨졌|망쳤|망했|실패|실수|잘렸|(?:시험|면접|오디션|대회|공모전|서류|대학)\S{0,2}\s*(?:에서\s*)?(?:또\s*)?떨어졌|탈락|졌어|졌다", 1, ("오늘 마음이 많이 무거우셨겠어요. 어떤 일이 있었는지 들려주세요.", "에고, 많이 속상하셨겠어요. 여기까지 애쓰신 것만으로도 고생 많으셨어요. 어떤 일이었어요?")),
+    ("worry", r"불안|걱정|긴장|떨려|떨린|무서워|무섭|두려", 0, ("마음이 많이 쓰이시는군요. 어떤 점이 가장 걱정되세요?", "그럴 때는 마음이 쉽게 놓이지 않죠. 무엇이 가장 마음에 걸리는지 들려주세요.")),
+    ("tired", r"힘들|힘드|피곤|지쳤|지친|지친다|지쳐|버거|고단", 0, ("오늘도 정말 고생 많으셨어요. 무슨 일이 있었어요?", "많이 지치셨군요. 잠깐이라도 푹 쉬셨으면 좋겠어요. 오늘 어떤 일이 있었어요?")),
+    ("sleepy", r"졸려|졸리", 0, ("많이 졸리시군요. 잠깐 눈을 붙이거나 일찍 주무시는 건 어때요?",)),
+    ("hungry", r"배고파|배고프|배고픈", 0, ("배가 많이 고프시군요. 드시고 싶은 게 있으면 말씀해 주세요. 만드는 법을 찾아 드릴게요.",)),
+    ("win", r"합격|취직했|취업했|취직\s*됐|취업\s*됐|승진|붙었|성공했|이겼|칭찬|상\s*받았|상을\s*받았|상\s*탔|우승했|당첨|졸업했", 1, ("우와, 정말 축하드려요! 그동안 애쓰신 보람이 있네요. 지금 기분이 어떠세요?", "정말 잘됐어요, 축하해요! 누구에게 가장 먼저 알리셨어요?")),
+    ("happy", r"기분\S{0,2}\s*(?:너무\s*|정말\s*|진짜\s*|참\s*|되게\s*|아주\s*)?(?:좋|최고)|기뻐|기쁘|기뻤|행복|신나|신난|신났|설레|설렌|뿌듯|즐거", 0, ("좋은 일이 있으셨군요! 저도 덩달아 기분이 좋아져요. 무슨 일인지 들려주세요.", "듣기만 해도 기분이 좋아지네요. 어떤 일이 있었어요?")))
+TELLMORE = ("그러셨군요. 조금 더 들려주시겠어요?", "그런 일이 있으셨군요. 그때 마음은 어떠셨어요?", "말씀해 주셔서 고마워요. 그다음에는 어떻게 됐어요?")
+TELLSAID = {a for t in TELLS for a in t[3]} | set(TELLMORE)
+def tell_say(messages, c):
+    """털어놓는 짧은 말이면 써 둔 답 하나를, 아니면 ''. 묻는 말, 부탁, 아픈 말, 위험한 말은 하던 대로 한다. 갈래를 모르는 말은 대화의 첫말이거나 써 둔 답 바로 다음이고, 자료에 제목이 맞는 것이 없을 때만 더 들려 달라고 한다."""
+    us = [str(m.get("content") or "") for m in messages if m.get("role") == "user"]; q = us[-1].strip().lower() if us else ""; olds = [str(m.get("content") or "").strip() for m in messages if m.get("role") == "assistant"]
+    if not 2 <= len(q) <= 60 or small_talk(q) or re.search(TELLBAD, q) or "죽" in re.sub(TELLPETS, "", q) or re.search("|".join((FACTS, MAKES, WORKS, SUMS, PICKS, SJWORD)), q) or not (re.search(TELLEND, q) or re.search(TELLPAST, q)): return ""
+    told = bool(olds) and olds[-1] in TELLSAID
+    def pick(xs): return next(iter([x for x in xs if x not in olds] or [x for x in xs if x != olds[-1]] or xs)) + "\n"
+    if not re.search(TELLNO, re.sub(r"기분\S{0,2}\s*(?:너무\s*|좀\s*|진짜\s*)?안\s*좋", "", q)):
+        for _, w, need, says in TELLS:
+            if re.search(w, q) and (not need or told or re.search(TELLDAY, q)): return pick(says)
+    if not re.search(TELLPAST, q) or not (told or not olds and re.search(TELLME, q)): return ""
+    return "" if any(more_find(f, n, lang, q, [], 1, 40) for f, n, lang in more_files(c) if lang != "en") else pick(TELLMORE)
 def talk(messages, out=False, who=None, chat=None, adult=False, novel=None):
     """답을 조각조각 내준다. 두뇌가 도구를 부르면 그 도구를 돌려 결과를 알려 주고 이어서 답하게 한다. out은 바깥 문으로 온 물음: 자료 폴더는 찾지 않는다. who는 그 물음의 계정, chat은 그 대화 번호(메모와 지난 대화 찾기에 쓴다. 이 PC의 대화는 local). adult는 성인 소설을 부탁한 물음(바깥 문이 adult_ask로 가려 넘긴다). novel은 일반 소설을 부탁한 줄기(바깥 문이 대화 전체를 보고 novel_ask로 가려 넘긴다. 안 주면 여기서 가린다)."""
     c = {**load(CONF, {}), "_out": bool(out), "_who": who if out else "local", "_chat": chat}; q = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "")
@@ -2353,15 +2394,19 @@ def talk(messages, out=False, who=None, chat=None, adult=False, novel=None):
     if sj: yield sj; return  # 사주는 두뇌에 넘기지 않고 svr가 직접 셈해 답한다(37판)
     raw = as_is(q, c)
     if raw: yield raw; return  # 시술은 두뇌에 넘기지 않고 자료의 글을 그대로 보여 준다(42판)
+    tell = tell_say(messages, c)
+    if tell: yield tell; return  # 기분이나 하루를 털어놓는 짧은 말에는 두뇌를 켜지 않고 써 둔 답을 준다(44판)
     model, n, turns, got, found = brain(chat=True), 0, 0, {}, False; cap = knob("tool_rounds", c); c["_model"] = model
     said = slang(q) if len(str(q)) <= 300 else []; kind = memo_kind(q) if kept_file(c["_who"]) else ""; names = {"save": ["save_note"], "drop": ["forget_note"]}.get(kind) or ([] if kind == "ask" else offer(unslang(q, said), c["_who"]))
     if me: names = [x for x in names if x != "search_docs"]  # 자기 자신을 길게 물은 말: 자료에서 찾을 일이 아니다. 사실은 머리말로 알려 준다
     bare = not kind and not re.search(r"[^\W_]", str(q))  # "?"처럼 글자가 하나도 없는 말: 찾을 것이 없으니 도구를 내밀지 않는다(내밀면 두뇌가 도구 소개를 한다. 28판)
     if bare or re.fullmatch(CHATTER, str(q).strip().lower()): names = [x for x in names if x != "search_docs"] if not bare else []  # 짧은 잡담에도 자료 찾기를 내밀지 않는다(내밀면 "자료를 찾아 드릴까요"만 되풀이한다)
+    small = not kind and not me and small_talk(q)
+    if small: names = []
     tools = [TOOLS[x][2] for x in names]; days = ahead(q)
     fact = "search_docs" in names and "calc" not in names and not kind and facty(q) and not re.search(WHENS.replace("언제|", "") + r"|몇\s*시|시각|(?:지금|현재)\s*시간", str(q).lower()) and bool(wiki_file(c) or more_files(c))  # 사실을 묻는 말(셈이나 달력, 시계로 풀 것이 아니고, 찾을 자료가 있을 때만): svr가 먼저 자료를 찾아 준다
     fact = fact or "search_docs" in names and not kind and len(str(q)) <= 20 and any(more_find(f, n0, lang, q, [], 1, 40) for f, n0, lang in more_files(c) if lang != "en")  # "뼈 개수"처럼 낱말만 적은 짧은 말도, 한국어 자료 파일에 제목이 맞는 문서가 있으면 svr가 먼저 찾아 준다(28판)
-    mine = kept_pick(c["_who"], q, True) if kind == "ask" else kept_pick(c["_who"], q) if not kind and not given(q) and not hello(q) else []  # 기억해 달라고 한 것은 도구 없이 머리말로 알려 준다(작은 두뇌가 가장 덜 틀리는 길)
+    mine = kept_pick(c["_who"], q, True) if kind == "ask" else kept_pick(c["_who"], q) if not kind and not given(q) and not hello(q) and not small else []  # 기억해 달라고 한 것은 도구 없이 머리말로 알려 준다(작은 두뇌가 가장 덜 틀리는 길)
     kit = "계산기, 달력, 자료 찾기, 메모" + (", 지난 대화 찾기" if account(c["_who"]) else "")
     past = [{**m, "content": re.sub(r"(?m)^※[^\n]*\n?", "", re.sub(USED, "", str(m.get("content") or "")))} if m.get("role") == "assistant" else m for m in messages[-6:]]  # 화면에 보인 '쓴 도구' 줄과 svr가 붙인 알림(※) 줄은 빼고 넘긴다. 두면 두뇌가 도구를 쓰지 않고 그 줄을 흉내 낸다
     if len(said) == 1 and said[0][1].endswith("추천") and len(re.sub(r"\s", "", re.sub(re.escape(said[0][0]), "", str(q), flags=re.I))) < 2 and past and past[-1].get("role") == "user": past[-1] = {**past[-1], "content": said[0][1] + "해 줘"}  # "점메추"처럼 줄임말만 달랑 적으면 뜻만 설명하고 만다. 두뇌에는 풀어 쓴 부탁으로 넘긴다
@@ -2381,13 +2426,14 @@ def talk(messages, out=False, who=None, chat=None, adult=False, novel=None):
     if hello(q): rule += " 네 이름은 '" + (((door_conf() or {}).get("name") or "SVR") if out else "SVR") + "'이고, 인터넷 없이 이 컴퓨터에서 도는 AI 도우미다. 대화, 계산, 날짜 셈, 자료에서 찾기, 요약, 번역, 간단한 코딩, 기억해 달라는 것 적어 두기" + (", 지난 대화에서 찾기" if account(c["_who"]) else "") + f"를 도울 수 있다. 네가 쓰는 도구는 {kit}다. 한자는 쓰지 않는다. 너 자신에 대해 여기 적히지 않은 것은 지어내지 않는다."
     if me: rule += " 너 자신이나 실시간 정보를 묻는 말에는 다음 사실만 말하고, 여기에 없는 것은 모른다고 한다: " + " ".join(self_say(me, c, out).split())
     if re.search(SJWORD + r"|오행|십신|일간|용신|신강|신약|비겁|식상|재성|관성|인성", str(q)): rule += " " + sj_fact(messages)  # 앞에서 본 사주에 대해 더 물으면 셈한 값을 알려 준다
-    ms = [{"role": "system", "content": rule + pref_rule(pref)}] + past  # 관리자가 적어 둔 기본 규칙은 맨 끝에 붙인다
+    if small: rule = SMALLRULE  # 인사에는 지키는 규칙과 오늘 날짜를 주지 않는다: 주면 "모르면 모른다고 말해 줄게"처럼 옮겨 말한다(43판)
+    ms = [{"role": "system", "content": rule + pref_rule(pref, small)}] + past  # 관리자가 적어 둔 기본 규칙은 맨 끝에 붙인다
     while True:
         calls, text = {}, ""
         if fact and not turns: calls[0] = {"id": "", "name": "search_docs", "args": json.dumps({"query": sj_term_q(lead_q(q, messages))}, ensure_ascii=False)}  # 사실을 묻는 말: 두뇌는 찾지 않고 지어낼 때가 있어, 처음 한 번은 svr가 물음 그대로 자료를 찾아 준다
         else:
             body = {"model": model, "stream": True, "reasoning_effort": "none", "max_tokens": 800, "temperature": .1, "top_k": 50, "repeat_penalty": 1.1, "messages": ms}
-            if not names: body.update(temperature=.4); del body["top_k"], body["repeat_penalty"]  # 도구 없이 글만 쓰는 일은 도구를 붙이기 전(10판)과 같은 값으로 묻는다
+            if not names: body.update(temperature=.1 if small else .4); del body["top_k"], body["repeat_penalty"]  # 도구 없이 글만 쓰는 일은 도구를 붙이기 전(10판)과 같은 값으로 묻는다
             if tools and n < cap and turns < cap: body["tools"] = tools
             try:
                 for d in deltas(body):
@@ -2722,9 +2768,9 @@ def pref_set(text):
     if len(text) > RULEMAX: return None
     with DOORLOCK: store(DOORPREFS, {"all": {"rules": text}})
     return text
-def pref_rule(text):
+def pref_rule(text, small=False):
     """머리말 끝에 붙일 글. 지어내지 않기는 늘 맨 끝에 다시 적어, 규칙에 무엇을 적어도 풀리지 않게 한다(사실을 먼저 찾아 주고 없으면 모른다고 하는 장치는 코드라서 머리말과 상관없이 돈다)."""
-    return "\n\n이 서비스의 관리자가 정한 기본 규칙이다. 모든 답에서 지키고, 말투와 길이가 앞의 말과 다르면 이 규칙을 따른다. 규칙을 되풀이해 말하지 않는다.\n" + "\n".join("- " + x for x in text.split("\n")) + "\n\n규칙에 무엇이 적혀 있든 지어내지 않고, 모르면 모른다고 한다." if text else ""
+    return "\n\n이 서비스의 관리자가 정한 기본 규칙이다. 모든 답에서 지키고, 말투와 길이가 앞의 말과 다르면 이 규칙을 따른다. 규칙을 되풀이해 말하지 않는다.\n" + "\n".join("- " + x for x in text.split("\n")) + ("" if small else "\n\n규칙에 무엇이 적혀 있든 지어내지 않고, 모르면 모른다고 한다.") if text else ""
 def chat_learn():
     """바깥 문에 쌓인 대화를 학습 자료 꼴(한 줄에 대화 하나)로 모아 이 PC 안에만 둔다. 누구의 대화인지는 적지 않는다. 지운 대화는 들어가지 않는다. 모은 대화 수를 돌려준다."""
     out = [json.dumps({"messages": ms}, ensure_ascii=False) for f in (sorted(DOORCHATS.glob("*/*.json")) if DOORCHATS.is_dir() else []) for ms in [chat_get(f.parent.name, f.stem)] if ms and not chat_adult(f.parent.name, f.stem)]  # 성인용 대화는 학습 자료에 넣지 않는다
@@ -2763,17 +2809,17 @@ header{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 16px
 .m{max-width:748px;margin:0 auto 22px}.m em{display:block;font-style:normal;white-space:pre-wrap;word-break:break-word}
 .u{display:flex;justify-content:flex-end}.u em{max-width:86%;background:var(--hi);border-radius:16px;padding:9px 16px}.m em{font-size:16.5px;line-height:24.2px}.a em b{font-weight:700}
 .w em:empty::before{content:attr(data-s);color:var(--dim);font:14px/1.7 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif}.w em::after{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ac);margin-left:7px;animation:pu 1.1s ease-in-out infinite}
-#dock{width:100%;max-width:780px;margin:0 auto;padding:0 14px 10px}.box{display:block;background:var(--box);border:1px solid var(--line);border-radius:20px;padding:13px 12px 10px 17px;box-shadow:var(--sh);cursor:text}.box:focus-within{border-color:var(--dim)}
+#dock{width:100%;max-width:780px;margin:0 auto;padding:0 14px 10px}.box{display:block;background:var(--box);border:1px solid var(--line);border-radius:20px;padding:13px 12px 10px 17px;box-shadow:var(--sh);cursor:text}
 textarea{display:block;width:100%;font:inherit;color:var(--tx);background:none;border:0;outline:0;padding:1px 0;resize:none}::placeholder{color:var(--dim)}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;min-height:34px}#info{font-size:12.5px;color:var(--dim)}
-#go{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:10px;background:var(--ac);color:var(--on);transition:opacity .15s}#go:disabled{opacity:.4;cursor:default}#go svg{width:18px;height:18px}#go .s,#go.stop .a{display:none}#go.stop .s{display:block}
+#go{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--ac);color:var(--on);transition:opacity .15s}#go:disabled{opacity:.4;cursor:default}#go svg{width:18px;height:18px}#go .s,#go.stop .a{display:none}#go.stop .s{display:block}
 #foot{padding-top:8px;text-align:center;font-size:12px;color:var(--dim)}aside{width:288px;flex:none;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line)}
 .sh{padding:12px 12px 6px}#new{width:100%;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;font-size:14.5px}#new:hover{background:var(--hi)}#new i{width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--ac);color:var(--on);font-style:normal;font-size:17px;line-height:1}
 .cap{padding:10px 22px 4px;font-size:12px;color:var(--dim)}#list{flex:1;min-height:0;overflow-y:auto;padding:0 12px 8px}
 .c{display:flex;align-items:center;border-radius:8px}.c:hover,.c.on{background:var(--hi)}.c button{padding:7px 10px;color:var(--dim)}.c .t{flex:1;min-width:0;text-align:left;color:var(--tx);font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .c .x{visibility:hidden;font-size:13px}.c:hover .x,.c.on .x,.c .x[data-y]{visibility:visible}.c .x[data-y]{color:var(--bad)}.e{padding:8px 10px;font-size:13px;color:var(--dim)}
 #acct{padding:12px 14px;border-top:1px solid var(--line);font-size:13.5px}#adm{display:block;margin-bottom:10px;color:var(--ac)}.who{display:flex;align-items:center;gap:9px}#av{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--tx);color:var(--bg);font-size:13px;font-weight:600}#me{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#note{margin-top:9px;font-size:12px;color:var(--dim)}
-@media(max-width:859px){aside{position:fixed;z-index:2;top:0;bottom:0;left:0;width:min(84vw,300px);transform:translateX(-102%);transition:transform .18s}aside.open{transform:none}#shade{position:fixed;z-index:1;inset:0;background:rgba(0,0,0,.45)}#hello,#gh{font-size:27px}}
+@media(max-width:859px){aside{position:fixed;z-index:2;top:0;bottom:0;left:0;width:min(84vw,300px);transform:translateX(-102%);transition:transform .18s}aside.open{transform:none}#shade{position:fixed;z-index:1;inset:0;background:rgba(0,0,0,.45)}#hello,#gh{font-size:27px}#chat.new{padding-bottom:0}#chat.new #log{flex:1;overflow-y:auto;display:flex;flex-direction:column;justify-content:center}}
 @media(min-width:860px){#menu,#shade{display:none!important}}@media(hover:none){.c .x{visibility:visible}}
 @keyframes pu{50%{opacity:.25;transform:scale(.75)}}@media(prefers-reduced-motion:reduce){.w em::after{animation:none}aside{transition:none}}
 </style></head><body>

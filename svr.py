@@ -11,7 +11,7 @@ HOME = Path(os.environ.get("SVR_HOME", Path.home() / "svr"))
 URL = URL0 = os.environ.get("SVR_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 TASKS, SKILLS, LOG, LOCK = HOME / "tasks.json", HOME / "skills", HOME / "log.jsonl", HOME / "tasks.lock"
 LESSONS, PRACTICE, MISSES, SCORES, CONF, PACKS = (HOME / x for x in ("lessons.json", "practice.json", "misses.json", "scores.json", "settings.json", "packs"))
-VERSION = 45  # 패치를 낼 때마다 1씩 올린다
+VERSION = 46  # 패치를 낼 때마다 1씩 올린다
 PATCH_URL = os.environ.get("SVR_PATCH_URL", "https://raw.githubusercontent.com/recordish/svr-patch/main/patch-svr.json")  # 새 판을 올려 두는 인터넷 주소. 비어 있으면 공유 폴더에서만 받는다
 PUB = int("cf7160b5ac6191223839ee9a64743aa327aaa82c46d851279b6d949e54f526b6aaddf3e089629a435ab02ac30ea49880c03346131feae50504156e4f971f9820987bd7d6be085dfead6d7d985fde79ce5b26613a400fd1107fd7d150faf774761fc84bff9008413aac0bf24e189025a5c622e23695e858f882a03927b12cc4a1e735996c2a50482e4c925b4d979e3aa82de070c4a8c128c3d2a806bce708c4a33295b68c07e1a0ac559fc30d9248300a696e97786e7c785aef582d35c6f0376a894a629e9cd1b0818fd2036b4dfa229bbf199fb186d4c305edd78b3f775f1f6733ff9f00f73e99bb8fb68846b641489342f4f410e929843348ce6240a8768b61d5e9b7150bf64227d01e30566e2045d94a6057b90b338e78e3691f0e997ccc50cacb71c9e73fa4e97f958e872b3ed246200593c0d1885fa7c3b777bd9098e4393274f5fe7130e5fbfc572d1ef09f207a3060205b7f60cd442b0438ae5c7bd5b30489bcdfad64aaf2520149674042fc5c7e5db0ed4f7adf11c468cfc9cf73a6b9", 16)  # 패치 서명을 확인하는 공개 열쇠
 TRIES, LIMIT = 4, 8  # 한 문제를 고쳐 보는 횟수, 코드 실행 제한(초)
@@ -3259,10 +3259,22 @@ def open_ui(url):
         if c: subprocess.Popen(c, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); return
     except OSError: pass
     webbrowser.open(url)
+def no_window():
+    """새 판을 넣는 프로그램이 svr 폴더에 nowin 파일을 두고 켜면 이번 한 번만 창을 열지 않는다. 10분 넘게 묵은 파일은 지우기만 한다."""
+    f = HOME / "nowin"
+    try: t = f.stat().st_mtime; f.unlink(); return time.time() - t < 600
+    except OSError: return False
+def is_up(url):
+    """그 자리에 켜져 있는 것이 svr인가."""
+    try:
+        with urllib.request.urlopen(url, timeout=5) as r: return "SVR(스브르)" in r.read(4000).decode("utf-8", "replace")
+    except (OSError, ValueError): return False
 def web():
     load_tasks(); url = f"http://127.0.0.1:{PORT}"
     try: srv = Server(("127.0.0.1", PORT), Web)
-    except OSError: raise Halt(f"이미 켜져 있는 것 같습니다. 브라우저에서 {url} 을 열어 보세요.")
+    except OSError:
+        if is_up(url): return None if no_window() else open_ui(url)  # 이미 켜져 있으면 화면만 연다
+        raise Halt(f"이미 켜져 있는 것 같습니다. 브라우저에서 {url} 을 열어 보세요.")
     if patch():
         srv.server_close()
         if restart(): return
@@ -3271,7 +3283,7 @@ def web():
     if load(CONF, {}).get("share"): threading.Thread(target=sync, daemon=True).start()
     print(f"버튼 화면: {url}\n이 창은 켜 두세요. 끝내려면 Ctrl+C")
     if shutil.which("termux-open-url"): subprocess.Popen(["termux-open-url", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    else: threading.Timer(1, open_ui, [url]).start()
+    elif not no_window(): threading.Timer(1, open_ui, [url]).start()
     try: srv.serve_forever()
     except KeyboardInterrupt: STOP.set(); print("\n껐습니다.")
 
